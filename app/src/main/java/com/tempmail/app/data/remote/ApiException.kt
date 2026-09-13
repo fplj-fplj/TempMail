@@ -6,8 +6,8 @@ package com.tempmail.app.data.remote
  * enough to tell the user which field to fix:
  *
  *  - 401 on `/open_api/settings` means the **site password** was rejected
- *  - 401 on `/admin/*`          means the **admin password** was rejected
- *  - 401 on `/api/*`            means the **mailbox JWT** is invalid
+ *  - 401 on `/admin/\*`          means the **admin password** was rejected
+ *  - 401 on `/api/\*`            means the **mailbox JWT** is invalid
  */
 enum class ApiStage {
     SETTINGS,

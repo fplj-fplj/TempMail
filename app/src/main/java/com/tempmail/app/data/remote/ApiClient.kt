@@ -27,8 +27,8 @@ import javax.net.ssl.SSLException
  *  - `Content-Type: application/json` is sent even on GET requests. The backend
  *    does not require it, but sending it uniformly matches the reference client
  *    and avoids surprises with intermediaries.
- *  - `x-custom-auth` must accompany **every** path except `/open_api/*` and
- *    `/telegram/*` when the deployment sets `PASSWORDS`.
+ *  - `x-custom-auth` must accompany **every** path except `/open_api/\*` and
+ *    `/telegram/\*` when the deployment sets `PASSWORDS`.
  */
 class ApiClient(
     private val gson: Gson = Gson(),

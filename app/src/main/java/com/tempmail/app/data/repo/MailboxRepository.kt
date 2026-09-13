@@ -121,7 +121,7 @@ class MailboxRepository(
      * A blank site password is tried first; if the server answers 401 and the
      * user has a site password stored, that is reported as "site password
      * needed" rather than a generic failure, because the same 401 means
-     * "wrong admin password" on `/admin/*`.
+     * "wrong admin password" on `/admin/\*`.
      */
     suspend fun probeCapabilities(): SiteCapabilities? {
         val url = prefs.baseUrl

@@ -54,7 +54,7 @@ class AppPrefs(context: Context) {
 
     /**
      * Mirrors the backend's `DISABLE_ADMIN_PASSWORD_CHECK` flag, learned from
-     * `/open_api/settings`. When true the `/admin/*` routes accept anyone, which
+     * `/open_api/settings`. When true the `/admin/\*` routes accept anyone, which
      * is worth surfacing to the user rather than leaving them believing the
      * console is protected.
      */

@@ -27,7 +27,7 @@ import com.tempmail.app.ui.components.NoticeBanner
  *
  * The password is verified with `POST /open_api/admin_login` (which compares
  * `SHA-256(plaintext)`) and then kept for the raw `x-admin-auth` header that the
- * `/admin/*` routes require. Those two forms are not interchangeable, which is
+ * `/admin/\*` routes require. Those two forms are not interchangeable, which is
  * why the check and the storage happen in one place.
  *
  * The password itself is stored in the same private, backup-excluded file as the

@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * The admin console state (tiers A, B and C).
  *
- * Auth notes: `/admin/*` is authenticated by `x-admin-auth` carrying the **raw**
+ * Auth notes: `/admin/\*` is authenticated by `x-admin-auth` carrying the **raw**
  * admin password, whereas `POST /open_api/admin_login` compares
  * `SHA-256(plaintext)`. [signIn] performs the hash-based check (which gives a
  * clean success/failure) and then stores the raw password for subsequent
@@ -89,7 +89,7 @@ class AdminRepository(
     /**
      * Verifies then stores the admin password.
      *
-     * When the deployment sets `DISABLE_ADMIN_PASSWORD_CHECK=true`, `/admin/*`
+     * When the deployment sets `DISABLE_ADMIN_PASSWORD_CHECK=true`, `/admin/\*`
      * is open to anyone and `/open_api/admin_login` would reject any password.
      * Rather than declaring a correct password wrong, that case is detected by
      * probing `/admin/statistics` with the header directly.

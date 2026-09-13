@@ -11,14 +11,14 @@ import com.tempmail.app.data.model.SuccessResponse
 import com.tempmail.app.data.model.UserAddressSettings
 
 /**
- * The mailbox-facing API (`/open_api/*` and `/api/*`).
+ * The mailbox-facing API (`/open_api/\*` and `/api/\*`).
  *
  * Endpoint facts that shape this class:
  *
  *  - `GET /open_api/settings` needs no authentication beyond the optional
  *    `x-custom-auth` site password, which makes it the connection probe.
  *  - `POST /api/new_address` also needs **no JWT**; only the site password.
- *  - Every other `/api/*` call needs `Authorization: Bearer <jwt>`.
+ *  - Every other `/api/\*` call needs `Authorization: Bearer <jwt>`.
  *  - `limit` is mandatory for list endpoints and must be within 1..100.
  *  - A missing mail returns `HTTP 200` with a literal `null` body.
  */

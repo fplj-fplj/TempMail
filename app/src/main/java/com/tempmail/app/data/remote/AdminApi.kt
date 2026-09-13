@@ -1,4 +1,4 @@
-﻿package com.tempmail.app.data.remote
+package com.tempmail.app.data.remote
 
 import com.google.gson.reflect.TypeToken
 import com.tempmail.app.data.PasswordHash
@@ -15,7 +15,7 @@ import com.tempmail.app.data.model.SuccessResponse
 import com.tempmail.app.data.model.UserRole
 
 /**
- * The admin API (`/admin/*`) 鈥?tiers A, B and C.
+ * The admin API (`/admin/\*`), tiers A, B and C.
  *
  * Authentication is the `x-admin-auth` header carrying the **raw** admin
  * password (from `ADMIN_PASSWORDS`). This is deliberately different from

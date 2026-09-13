@@ -190,11 +190,31 @@ function collectDelimiters(text) {
 }
 
 function checkFile(file) {
-  const delims = collectDelimiters(fs.readFileSync(file, 'utf8'));
-  const stack = [];
+  const raw = fs.readFileSync(file);
   const issues = [];
 
-  for (const d of delims) {
+  // A UTF-8 BOM compiles but is undesirable in source; flag it so it cannot
+  // creep back in through an editor that adds one.
+  if (raw.length > 2 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) {
+    issues.push('file starts with a UTF-8 BOM');
+  }
+
+  const text = raw.toString('utf8');
+
+  // Mojibake from UTF-8 bytes decoded as GBK: a small set of characters that do
+  // not occur in normal Chinese technical prose. This caught a real corruption
+  // where an em dash survived as U+9225.
+  const lines = text.split('\n');
+  lines.forEach((l, idx) => {
+    if (/[\u9225\u951b\u9246\u9384]/.test(l)) {
+      issues.push(`line ${idx + 1}: possible mojibake (UTF-8 read as GBK): ${l.trim().slice(0, 80)}`);
+    }
+  });
+
+  const delimiters = collectDelimiters(text);
+  const stack = [];
+
+  for (const d of delimiters) {
     if (d.ch === '(' || d.ch === '[' || d.ch === '{') {
       stack.push(d);
       continue;
@@ -215,6 +235,87 @@ function checkFile(file) {
 
   for (const s of stack) {
     issues.push(`line ${s.line}: unclosed '${s.ch}'`);
+  }
+
+  return issues.concat(checkCommentNesting(text));
+}
+
+/**
+ * Kotlin block comments NEST.
+ *
+ * A KDoc line such as `` * 401 on `/admin/*` means ... `` therefore opens a
+ * nested comment that nothing closes, and the compiler rejects the whole file
+ * with "Unclosed comment". Because that file then defines nothing, every symbol
+ * it declared becomes an "Unresolved reference" at its use sites — a cascade
+ * that looks like dozens of unrelated failures.
+ *
+ * This check exists because it was missed once and cost a CI run: the delimiter
+ * walk above deliberately ignores comments, so it cannot see this class of bug.
+ */
+function checkCommentNesting(text) {
+  const issues = [];
+  let i = 0;
+  let line = 1;
+  let depth = 0;
+  let state = 'code';
+
+  while (i < text.length) {
+    const c = text[i];
+    const n1 = text[i + 1] || '';
+    const n2 = text[i + 2] || '';
+    if (c === '\n') { line++; i++; continue; }
+
+    if (state === 'code') {
+      if (depth > 0) {
+        // Inside a comment. `/*` here nests, which is legal in Kotlin PROVIDED
+        // it is later closed — so this is only reported when the nesting is
+        // unbalanced, checked below via the final depth. Occurrences on a line
+        // that merely opens or closes a comment are part of the nesting
+        // machinery, not text.
+        if (c === '/' && n1 === '*') { depth++; i += 2; continue; }
+        if (c === '*' && n1 === '/') { depth--; i += 2; continue; }
+        i++;
+        continue;
+      }
+      if (c === '/' && n1 === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+      if (c === '/' && n1 === '*') { depth++; i += 2; continue; }
+      if (c === '"' && n1 === '"' && n2 === '"') { state = 'raw'; i += 3; continue; }
+      if (c === '"') { state = 'string'; i++; continue; }
+      if (c === "'") {
+        const m = /^'(?:\\[\s\S]|[^'\\\n])'/.exec(text.slice(i));
+        if (m) { i += m[0].length; continue; }
+      }
+      i++;
+      continue;
+    }
+
+    if (state === 'string') {
+      if (c === '\\') { i += 2; continue; }
+      if (c === '"') { state = 'code'; i++; continue; }
+      i++;
+      continue;
+    }
+
+    if (state === 'raw') {
+      if (c === '"' && n1 === '"' && n2 === '"') { state = 'code'; i += 3; continue; }
+      i++;
+      continue;
+    }
+
+    i++;
+  }
+
+  if (depth > 0) {
+    // Report the offending text lines: those carrying a nested opener.
+    for (const l of text.split('\n')) {
+      const t = l.trimStart();
+      if ((t.startsWith('*') || t.startsWith('//')) && /\/\*/.test(l) && !/\/\\\*/.test(l)) {
+        issues.push(
+          `nested '/*' inside comment text leaves the comment unclosed ` +
+            `(write '/\\*' instead): ${l.trim().slice(0, 80)}`,
+        );
+      }
+    }
   }
   return issues;
 }
