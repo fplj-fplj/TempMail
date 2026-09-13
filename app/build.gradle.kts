@@ -127,9 +127,11 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    // Only the small core icon set is used; material-icons-extended is avoided
-    // deliberately because it adds thousands of vector assets to the build.
-    implementation("androidx.compose.material:material-icons-core")
+    // The core icon set only ships a handful of glyphs; the icons this UI uses
+    // (ContentCopy, Key, Login, Download, AdminPanelSettings, MarkEmailRead,
+    // DoneAll) live in the extended set. R8 strips the unused ones, and the
+    // `material-icons-core` artifact is a transitive dependency of it.
+    implementation("androidx.compose.material:material-icons-extended")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
