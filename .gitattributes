@@ -1,0 +1,33 @@
+# Line-ending policy.
+#
+# This matters more than usual here: the build runs on Linux (GitHub Actions)
+# while the sources are authored on Windows, and Git's `core.autocrlf=true`
+# default would store CRLF in the repository. A CRLF `gradlew` fails on Linux
+# with `/bin/sh^M: bad interpreter`, which is exactly the kind of first-run
+# failure this file prevents.
+
+# Everything not listed below is normalised to LF in the repository.
+* text=auto eol=lf
+
+# Shell scripts and the Gradle wrapper MUST stay LF so they execute on Linux.
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Windows batch files must keep CRLF or cmd.exe mis-parses them.
+gradlew.bat text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets: never touch.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.jar binary
+*.keystore binary
+*.jks binary
+*.zip binary
+*.apk binary
+
+# Keep generated/vendored files out of diffs entirely.
+*.jar -diff

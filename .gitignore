@@ -1,0 +1,47 @@
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+release/
+
+# Gradle files
+.gradle/
+build/
+
+# Local configuration file (SDK path, etc.)
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.hprof
+captures/
+.navigation/
+
+# Keystore files -- the release keystore IS intentionally tracked here
+# (see README "签名" section) because CI generates it on first run and the
+# same key must be reused for in-place upgrades. Only custom local keystores
+# are ignored.
+*.jks
+!keystore/tempmail-release.keystore
+keystore/*.keystore.bak
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Reference material (local-only mirror of the CloudMail client used for
+# API research). Not part of the build; excluded from the repository.
+_cloudmail/

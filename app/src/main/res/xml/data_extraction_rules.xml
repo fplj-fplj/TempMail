@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API base URLs, site passwords and mailbox JWTs live in a private
+     SharedPreferences file that must never leave the device. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="tempmail_credentials.xml" />
+        <exclude domain="sharedpref" path="tempmail_prefs.xml" />
+        <exclude domain="sharedpref" path="tempmail_mail_cache.xml" />
+        <exclude domain="file" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="tempmail_credentials.xml" />
+        <exclude domain="sharedpref" path="tempmail_prefs.xml" />
+        <exclude domain="sharedpref" path="tempmail_mail_cache.xml" />
+    </device-transfer>
+</data-extraction-rules>

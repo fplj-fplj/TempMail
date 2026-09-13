@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext HTTP is permitted.
+
+  A self-hosted cloudflare_temp_email Worker is normally reachable over HTTPS
+  (Cloudflare terminates TLS), but a user may point this client at a local
+  wrangler dev server or an internal reverse proxy over plain HTTP. Android
+  blocks cleartext by default since API 28, which would otherwise make such a
+  deployment silently unusable. The user explicitly types the API base URL and
+  sees it in Settings, so this is a deliberate, visible choice rather than a
+  silent downgrade.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

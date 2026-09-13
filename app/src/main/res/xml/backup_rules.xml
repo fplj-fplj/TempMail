@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Legacy (API < 31) counterpart of data_extraction_rules.xml. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="tempmail_credentials.xml" />
+    <exclude domain="sharedpref" path="tempmail_prefs.xml" />
+    <exclude domain="sharedpref" path="tempmail_mail_cache.xml" />
+    <exclude domain="file" />
+</full-backup-content>
