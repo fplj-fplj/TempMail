@@ -43,12 +43,15 @@ class ApiClient(
         .retryOnConnectionFailure(true)
         .build()
 
-    /** Credentials attached to every request. */
+    /**
+     * Credentials attached to every request.
+     *
+     * `adminPassword` is the RAW admin password (sent as `x-admin-auth`), while
+     * `mailboxJwt` is the per-address JWT (sent as `Authorization: Bearer`).
+     */
     data class Auth(
         val sitePassword: String = "",
-        /** Raw admin password, sent as `x-admin-auth` on `/admin/*` only. */
         val adminPassword: String = "",
-        /** Mailbox JWT, sent as `Authorization: Bearer` on `/api/*`. */
         val mailboxJwt: String = "",
     )
 

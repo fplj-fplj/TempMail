@@ -237,7 +237,82 @@ function checkFile(file) {
     issues.push(`line ${s.line}: unclosed '${s.ch}'`);
   }
 
-  return issues.concat(checkCommentNesting(text));
+  return issues.concat(checkCommentNesting(text)).concat(checkBlockCommentsInParens(text));
+}
+
+/**
+ * Block comments are NOT accepted inside a parenthesised list.
+ *
+ *   data class Auth(
+ *       val a: String = "",
+ *       /** doc *\/            <-- "Expecting comma or ')'"
+ *       val b: String = "",
+ *   )
+ *
+ * That one parse error is very noisy: the declaration never finishes, so the
+ * type is never created and every use site reports "Cannot find a parameter
+ * with this name" / "Unresolved reference". A single occurrence in this project
+ * produced roughly 270 reported errors. `//` line comments ARE accepted there.
+ */
+function checkBlockCommentsInParens(text) {
+  const issues = [];
+  const lines = text.split('\n');
+  let parenDepth = 0;
+  let inBlock = false;
+
+  lines.forEach((raw, idx) => {
+    const line = maskStringsAndLineComment(raw);
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      const n = line[i + 1];
+      if (inBlock) {
+        if (c === '*' && n === '/') { inBlock = false; i++; }
+        continue;
+      }
+      if (c === '/' && n === '*') {
+        if (parenDepth > 0) {
+          issues.push(
+            `line ${idx + 1}: block comment inside parentheses — Kotlin rejects this ` +
+              `(use '//'): ${raw.trim().slice(0, 80)}`,
+          );
+        }
+        inBlock = true;
+        i++;
+        continue;
+      }
+      if (c === '(') parenDepth++;
+      else if (c === ')') parenDepth--;
+    }
+  });
+
+  return issues;
+}
+
+/** Replaces string literals and trailing line comments with spaces. */
+function maskStringsAndLineComment(text) {
+  const out = [];
+  let i = 0;
+  let state = 'code';
+  while (i < text.length) {
+    const c = text[i];
+    if (state === 'code') {
+      if (c === '/' && text[i + 1] === '/') break;
+      if (c === '"') { state = 'string'; out.push(' '); i++; continue; }
+      if (c === "'") {
+        const m = /^'(?:\\[\s\S]|[^'\\\n])'/.exec(text.slice(i));
+        if (m) { out.push(' ', ' '.repeat(m[0].length - 1)); i += m[0].length; continue; }
+        out.push(' '); i++; continue;
+      }
+      out.push(c); i++; continue;
+    }
+    if (state === 'string') {
+      if (c === '\\') { out.push(' ', ' '); i += 2; continue; }
+      if (c === '"') { state = 'code'; out.push(' '); i++; continue; }
+      out.push(' '); i++; continue;
+    }
+    i++;
+  }
+  return out.join('');
 }
 
 /**

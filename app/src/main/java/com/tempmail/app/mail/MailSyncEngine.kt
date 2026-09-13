@@ -26,13 +26,13 @@ import com.tempmail.app.data.remote.TempMailApi
 class MailSyncEngine(private val api: TempMailApi) {
 
     data class SyncResult(
-        /** New messages only (id > anchor), newest first. */
+        // New messages only (id > anchor), newest first.
         val newMessages: List<Message>,
-        /** Highest id observed in this pass; feed back as the next anchor. */
+        // Highest id observed in this pass; feed back as the next anchor.
         val maxId: Long,
-        /** Total mail count, only known when the first page was fetched. */
+        // Total mail count, only known when the first page was fetched.
         val totalCount: Int?,
-        /** True when the deployment lacked the parsed endpoint and MIME parsing was used. */
+        // True when the deployment lacked the parsed endpoint and MIME parsing was used.
         val usedRawFallback: Boolean,
     )
 

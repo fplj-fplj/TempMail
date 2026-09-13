@@ -17,13 +17,10 @@ data class Account(
     val address: String,
     val jwt: String,
     val addressId: Long? = null,
-    /** SHA-256 hex of the one-time password returned at creation time, or null. */
+    // SHA-256 hex of the one-time password returned at creation time, or null.
     val passwordHash: String? = null,
     val createdAt: String = "",
-    /**
-     * The API base URL this account belongs to. A mailbox JWT is only valid on
-     * the deployment that issued it, so every request must be scoped by this.
-     */
+    // The API base URL this account belongs to. A mailbox JWT is only valid on the deployment that issued it, so every request must be scoped by this.
     val baseUrl: String = "",
 ) {
     /**

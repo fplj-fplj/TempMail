@@ -15,20 +15,16 @@ data class Message(    val id: Long,
     val subject: String = "",
     val text: String = "",
     val html: String = "",
-    /** Backend `created_at`, normalised for display by AppTime. */
+    // Backend `created_at`, normalised for display by AppTime.
     val createdAtRaw: String = "",
     val attachments: List<AttachmentInfo> = emptyList(),
-    /** Extracted verification code, computed once when the message is stored. */
+    // Extracted verification code, computed once when the message is stored.
     val code: String? = null,
-    /** True when any field came from local MIME parsing rather than the server. */
+    // True when any field came from local MIME parsing rather than the server.
     val parsedLocally: Boolean = false,
-    /** Local-only read flag; the backend has no reliable per-address read state. */
+    // Local-only read flag; the backend has no reliable per-address read state.
     val read: Boolean = false,
-    /**
-     * True when this message was reached through the admin mail browser rather
-     * than a mailbox the app follows. Such a message has no mailbox JWT, so
-     * deletion must go through `/admin/mails/:id`.
-     */
+    // True when this message was reached through the admin mail browser rather than a mailbox the app follows. Such a message has no mailbox JWT, so deletion must go through `/admin/mails/:id`.
     val adminOnly: Boolean = false,
 ) {
     val senderDisplay: String

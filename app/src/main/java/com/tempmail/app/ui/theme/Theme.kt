@@ -45,10 +45,7 @@ private val DarkColors = darkColorScheme(
 @Composable
 fun TempMailTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    /**
-     * Dynamic color follows the user's wallpaper on Android 12+. It is on by
-     * default because this is a utility app with no brand-critical colors.
-     */
+    // Dynamic color follows the user's wallpaper on Android 12+. It is on by default because this is a utility app with no brand-critical colors.
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {

@@ -46,7 +46,7 @@ data class AdminAddress(
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("updated_at") val updatedAt: String? = null,
     @SerializedName("source_meta") val sourceMeta: String? = null,
-    /** Seconds-based count returned by a correlated subquery. */
+    // Seconds-based count returned by a correlated subquery.
     @SerializedName("mail_count", alternate = ["mailCount"]) val mailCount: Long? = null,
     @SerializedName("send_count", alternate = ["sendCount"]) val sendCount: Long? = null,
 ) {
