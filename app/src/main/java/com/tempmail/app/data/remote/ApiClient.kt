@@ -93,7 +93,7 @@ class ApiClient(
             if (responseBody.isBlank()) null else gson.fromJson(responseBody, type)
         }
 
-    fun delete(
+    fun <T> delete(
         baseUrl: String,
         path: String,
         type: Class<T>,
