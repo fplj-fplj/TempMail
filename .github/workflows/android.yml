@@ -58,20 +58,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # `gradle-version` makes setup-gradle install this exact official Gradle
-      # distribution and put it on PATH.
-      #
-      # CI deliberately calls `gradle` rather than `./gradlew`: setup-gradle
-      # validates `gradle/wrapper/gradle-wrapper.jar` against Gradle's published
-      # checksum list, and the wrapper jar in this repository was extracted from
-      # a local Gradle distribution's lib/plugins/ directory rather than produced
-      # by the `wrapper` task, so its checksum is not on that list and the step
-      # fails before anything is built. Installing the official distribution
-      # avoids that entirely. The wrapper is kept for local development.
+      # The committed wrapper jar must pass setup-gradle's checksum validation
+      # (enable `validate-wrappers`, the default). The jar in this repository was
+      # taken from the Gradle 8.7 distribution's own wrapper, so it is genuine;
+      # an earlier revision of this repo shipped the distribution-internal jar
+      # from `lib/plugins/gradle-wrapper-8.7.jar` by mistake, whose checksum is
+      # not on Gradle's published list, and the whole job failed here before
+      # building anything.
       - name: Set up Gradle (with dependency cache)
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
       # Cheap sanity pass: unbalanced delimiters or a broken string literal are
       # the most likely mistakes in a hand-maintained Compose codebase, and this
@@ -82,8 +77,11 @@ jobs:
         run: node .tools/check-structure.js
 
       # Fail fast on pure-JVM unit tests before spending time on the APK build.
+      # ./gradlew is used so the Gradle version stays pinned by
+      # gradle/wrapper/gradle-wrapper.properties (8.7), independent of whatever
+      # the runner image happens to ship.
       - name: Run unit tests
-        run: gradle test --stacktrace --no-daemon
+        run: ./gradlew test --stacktrace --no-daemon
 
       # Idempotent: only creates the keystore when it is absent, so re-running
       # never changes the signing identity.
@@ -133,7 +131,7 @@ jobs:
         env:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('1.0.{0}', github.run_number) }}
-        run: gradle assembleRelease assembleDebug --stacktrace --no-daemon
+        run: ./gradlew assembleRelease assembleDebug --stacktrace --no-daemon
 
       - name: Verify the release APK is actually signed
         run: |
