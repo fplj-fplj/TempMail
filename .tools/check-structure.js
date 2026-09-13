@@ -275,7 +275,7 @@ if (fs.existsSync(wf)) {
   const checks = [
     ['trigger block present', /^on:/m.test(y)],
     ['JDK 17', /java-version:\s*'17'/.test(y)],
-    ['runs unit tests', /gradlew test/.test(y)],
+    ['runs unit tests', /\bgradle(w)? test/.test(y)],
     ['generates keystore', /keytool -genkeypair/.test(y)],
     ['builds release + debug', /assembleRelease assembleDebug/.test(y)],
     ['verifies signature', /apksigner|APKSIGNER/.test(y)],
