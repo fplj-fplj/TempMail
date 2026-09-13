@@ -56,6 +56,23 @@ const branch = branchArg;
 
 // ---- 1. What do we intend to publish? ------------------------------------
 const localHead = git(['rev-parse', 'HEAD']);
+
+/**
+ * File modes must be taken from the index, not guessed.
+ *
+ * Git records the executable bit as mode 100755. Windows checkouts report
+ * `core.filemode=false` and cannot set that bit on disk, but the index still
+ * carries whatever was set with `git update-index --chmod=+x`. Hardcoding
+ * 100644 here silently stripped the executable bit from `gradlew`, and the
+ * Linux runner then failed with "exit code 126" (permission denied) when it
+ * tried to run `./gradlew test`.
+ */
+const modes = new Map();
+for (const line of git(['ls-files', '--stage']).split('\n')) {
+  const m = /^(\d{6})\s+[0-9a-f]+\s+\d+\t(.+)$/.exec(line.trim());
+  if (m) modes.set(m[2], m[1]);
+}
+
 const localFiles = new Map();
 for (const line of git(['ls-tree', '-r', '--name-only', 'HEAD']).split('\n')) {
   if (line.trim()) localFiles.set(line.trim(), null);
@@ -79,22 +96,34 @@ console.log(`remote HEAD: ${remoteHead || '(none)'}`);
 
 // ---- 3. Which files differ from the remote tree? -------------------------
 const remoteFiles = new Map();
+const remoteModes = new Map();
 if (remoteHead) {
   const tree = api('GET', `/repos/${repo}/git/trees/${remoteHead}?recursive=1`);
   for (const entry of tree.tree || []) {
-    if (entry.type === 'blob') remoteFiles.set(entry.path, entry.sha);
+    if (entry.type === 'blob') {
+      remoteFiles.set(entry.path, entry.sha);
+      remoteModes.set(entry.path, entry.mode);
+    }
   }
   console.log(`remote tree: ${remoteFiles.size} files`);
 }
 
 // Blob SHA for a file = git hash-object; lets us skip unchanged files cheaply.
+// A mode change alone must also count as a change, otherwise an executable-bit
+// fix never reaches the remote (pure content hashing cannot see it).
 const changed = [];
 for (const file of localFiles.keys()) {
   const blobSha = execFileSync('git', ['hash-object', `./${file}`], {
     cwd: ROOT,
     encoding: 'utf8',
   }).trim();
+  const localMode = modes.get(file) || '100644';
+  const remoteMode = remoteModes.get(file);
   if (remoteFiles.get(file) !== blobSha) changed.push(file);
+  else if (remoteMode !== undefined && remoteMode !== localMode) {
+    changed.push(file);
+    console.log(`  (mode change ${remoteMode} -> ${localMode})`);
+  }
 }
 const deleted = [...remoteFiles.keys()].filter((f) => !localFiles.has(f));
 
@@ -130,18 +159,14 @@ if (dryRun) {
 const treeEntries = [];
 for (const file of changed) {
   const content = fs.readFileSync(path.join(ROOT, file));
-  const isBinary = content.includes(0);
   const blob = api('POST', `/repos/${repo}/git/blobs`, {
     content: content.toString('base64'),
     encoding: 'base64',
   });
-  treeEntries.push({
-    path: file,
-    mode: isBinary ? '100755' : '100644',
-    type: 'blob',
-    sha: blob.sha,
-  });
-  console.log(`blob ${file} -> ${blob.sha.slice(0, 8)}`);
+  // Preserve the mode recorded in the index (100644 or 100755).
+  const mode = modes.get(file) || '100644';
+  treeEntries.push({ path: file, mode, type: 'blob', sha: blob.sha });
+  console.log(`blob ${file} -> ${blob.sha.slice(0, 8)} (mode ${mode})`);
 }
 for (const file of deleted) {
   treeEntries.push({ path: file, mode: '100644', type: 'blob', sha: null });
