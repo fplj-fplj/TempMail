@@ -106,6 +106,18 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            // Surface assertion messages, causes and stack traces in the build
+            // output. The Gradle default hides expected/actual values, which made
+            // a failing assertion in CI impossible to diagnose.
+            it.testLogging {
+                events("failed", "skipped")
+                exceptionFormat =
+                    org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStackTraces = true
+                showCauses = true
+            }
+        }
     }
 
     lint {

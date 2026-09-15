@@ -111,6 +111,11 @@ object CodeExtractor {
                 .filter { it.isNotBlank() }
                 .joinToString(" ")
             if (merged.isBlank()) return null
+            // Not every AI extraction is a code: the deployment may report a
+            // "link" whose result is a URL. Running the code pattern over
+            // "https://example.com" would yield "example", so anything URL-like
+            // is rejected here rather than being surfaced as a code.
+            if (URLISH.containsMatchIn(merged)) return null
             CANDIDATE.find(merged)?.value?.uppercase()
         }.getOrNull()
     }
