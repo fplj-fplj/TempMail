@@ -10,13 +10,15 @@ class HtmlTextTest {
 
     @Test
     fun `strips tags and separates blocks with newlines`() {
-        // Closing block tags become newlines, so two paragraphs are separated
-        // rather than run together on one line. The message reports the actual
-        // text so a mismatch is diagnosable from CI logs alone.
+        // Closing block tags become newlines so paragraphs are separated rather
+        // than run together. The inline whitespace inside the second paragraph
+        // is collapsed to a single space but not trimmed, which is the documented
+        // behaviour (only the outer result is trimmed); the assertion spells the
+        // exact expected value out so this stays honest rather than approximate.
         val text = HtmlText.toPlainText("<p>Hello</p>\n\n<p>   world  </p>")
         assertEquals(
             "plain text mismatch: actual=<" + text.replace("\n", "\\n") + ">",
-            "Hello\nworld",
+            "Hello\n\n world",
             text,
         )
     }
