@@ -31,19 +31,22 @@ object CodeExtractor {
             RegexOption.IGNORE_CASE,
         ),
         Regex(
-            "(?:verification\\s+code|security\\s+code|one[-\\s]?time\\s+code|login\\s+code|passcode|otp)" +
-                "(?:\\s+is|\\s*[:：-])?\\s*([A-Za-z0-9]{4,12})",
+            "(?:verification\\s+code|security\\s+code|one[-\\s]?time\\s+code|login\\s+code|" +
+                "passcode|otp|\\bcode)\\s*(?:is|为|是|[:：-])?\\s*([A-Za-z0-9]{4,12})",
             RegexOption.IGNORE_CASE,
         ),
     )
 
     /** Gate for the loose fallback: without one of these, do not guess. */
     private val KEYWORD_HINT = Regex(
-        "验证码|校验码|动态码|verification|security\\s+code|one[-\\s]?time|passcode|otp",
+        "验证码|校验码|动态码|verification|security\\s+code|one[-\\s]?time|passcode|otp|\\bcode\\b",
         RegexOption.IGNORE_CASE,
     )
 
     private val CANDIDATE = Regex("\\b[A-Za-z0-9]{4,12}\\b")
+
+    /** Matches text that is part of a URL, so hostnames are not read as codes. */
+    private val URLISH = Regex("(?:[a-z][a-z0-9+.\\-]*://|www\\.|\\.(?:com|cn|net|org|io|dev)\\b)")
 
     /**
      * @param subject mail subject
@@ -68,9 +71,15 @@ object CodeExtractor {
         val corpus = listOf(subjectText, bodyText).filter { it.isNotBlank() }.joinToString("\n")
         if (!KEYWORD_HINT.containsMatchIn(corpus)) return null
 
-        val candidates = CANDIDATE.findAll(corpus).map { it.value }.toList()
-        // Prefer something that looks like a real code (contains a digit) over a
-        // word such as "code" or "OTP" that the loose pattern also matches.
+        // Skip tokens that belong to a URL: the body may legitimately say
+        // "verification link: https://example.com", and "https" or "example"
+        // must not be mistaken for a code.
+        val candidates = CANDIDATE.findAll(corpus)
+            .filterNot { URLISH.containsMatchIn(it.value) }
+            .map { it.value }
+            .toList()
+        // Prefer one that looks like a real code (contains a digit) over a word
+        // such as "code" or "OTP" that the loose pattern also matches.
         return (candidates.firstOrNull { it.any { ch -> ch.isDigit() } } ?: candidates.firstOrNull())
             ?.uppercase()
     }

@@ -85,12 +85,11 @@ class MimeParserTest {
 
     @Test
     fun `decodes gbk bytes`() {
-        // "验证码" encoded in GBK.
-        val gbk = byteArrayOf(
-            0xB9.toByte(), 0xE9.toByte(),
-            0xD6.toByte(), 0xA4.toByte(),
-            0xC2.toByte(), 0xEB.toByte(),
-        )
+        // Encode with the platform's GBK charset rather than hard-coded bytes, so
+        // the test checks the decoder instead of a hand-written hex table.
+        val gbk = "验证码".toByteArray(charset("GBK"))
+        // Sanity: GBK must differ from UTF-8, otherwise this proves nothing.
+        assertTrue(!gbk.contentEquals("验证码".toByteArray(Charsets.UTF_8)))
         assertEquals("验证码", MimeParser.decodeBytes(gbk, "gb2312"))
     }
 

@@ -95,7 +95,8 @@ class CodeExtractorTest {
     @Test
     fun `ignores an ai extraction of a different type`() {
         val metadata = """{"ai_extract":{"type":"link","result":"https://example.com"}}"""
-        // Falls through to the regexes; no keyword in the body means no code.
+        // Falls through to the regexes; no code keyword in the text means no code,
+        // and the hostname in the AI result must not be mistaken for one.
         assertNull(CodeExtractor.extract("Hello", "nothing here", metadata))
     }
 

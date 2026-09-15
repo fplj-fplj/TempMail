@@ -9,11 +9,11 @@ import org.junit.Test
 class HtmlTextTest {
 
     @Test
-    fun `strips tags and collapses whitespace`() {
-        assertEquals(
-            "Hello world",
-            HtmlText.toPlainText("<p>Hello</p>\n\n<p>   world  </p>"),
-        )
+    fun `strips tags and separates blocks with newlines`() {
+        // Closing block tags become newlines, so two paragraphs are separated
+        // rather than run together on one line.
+        val text = HtmlText.toPlainText("<p>Hello</p>\n\n<p>   world  </p>")
+        assertEquals("Hello\nworld", text)
     }
 
     @Test

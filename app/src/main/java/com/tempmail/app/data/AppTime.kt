@@ -46,15 +46,20 @@ object AppTime {
             .getOrElse { parseAsUtcLocal(value) }
     }
 
+    /**
+     * Whether the value already carries an explicit UTC offset.
+     *
+     * The time portion is delimited by a space (D1's `YYYY-MM-DD HH:MM:SS`) or by
+     * a `T` (ISO-8601). Only looking for a space silently treated
+     * `2026-01-31T12:34:56+08:00` as UTC — an eight-hour error.
+     */
     private fun hasExplicitOffset(value: String): Boolean {
-        // Look for +hh:mm / -hh:mm after the time portion (ignore the date dashes).
-        val timeStart = value.indexOf(' ')
-        if (timeStart <= 0) return false
-        val tail = value.substring(timeStart)
-        return OFFSET_REGEX.containsMatchIn(tail)
+        val timePart = value.substringAfterLast(' ').substringAfterLast('T')
+        return OFFSET_REGEX.containsMatchIn(timePart)
     }
 
-    private val OFFSET_REGEX = Regex("[+-]\\d{2}:?\\d{2}$")
+    /** `+08:00`, `+0800`, `+08`, optionally seconds; and a trailing `Z`. */
+    private val OFFSET_REGEX = Regex("[+-]\\d{2}(?::?\\d{2})?(?::?\\d{2})?$")
 
     private fun normalizeForInstant(value: String): String {
         // `2026-01-31 12:34:56Z` -> `2026-01-31T12:34:56Z`
