@@ -1,6 +1,5 @@
 package com.tempmail.app.data.remote
 
-import com.google.gson.reflect.TypeToken
 import com.tempmail.app.data.PasswordHash
 import com.tempmail.app.data.model.AdminAddress
 import com.tempmail.app.data.model.AdminAddressPage
@@ -34,8 +33,6 @@ import com.tempmail.app.data.model.UserRole
  * page (`offset == 0`); later pages report 0.
  */
 class AdminApi(private val client: ApiClient) {
-
-    private val roleListType = object : TypeToken<List<UserRole>>() {}.type
 
     private fun auth(sitePassword: String, adminPassword: String) =
         ApiClient.Auth(sitePassword = sitePassword, adminPassword = adminPassword)
@@ -366,18 +363,25 @@ class AdminApi(private val client: ApiClient) {
         adminRequest = true,
     )?.success == true
 
+    /**
+     * `GET /admin/user_roles` returns a bare JSON array of role definitions.
+     *
+     * Deserialised via `Array<UserRole>` rather than through a `TypeToken`,
+     * because a generic overload taking a `java.lang.reflect.Type` cannot have
+     * its type argument inferred from a return type alone.
+     */
     fun listUserRoles(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
-    ): List<UserRole> = client.getList(
+    ): List<UserRole> = client.get(
         baseUrl = baseUrl,
         path = "/admin/user_roles",
-        elementType = roleListType,
+        type = Array<UserRole>::class.java,
         stage = ApiStage.ADMIN,
         auth = auth(sitePassword, adminPassword),
         adminRequest = true,
-    ).orEmpty()
+    )?.toList().orEmpty()
 
     /** Assigns a role. An empty [roleText] clears the user's role instead. */
     fun setUserRole(

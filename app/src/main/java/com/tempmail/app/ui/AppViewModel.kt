@@ -57,6 +57,9 @@ class AppViewModel(
     val adminUsers = admin.users
     val adminUserTotal = admin.userTotal
     val adminRoles = admin.roles
+
+    /** User roles for the role picker; alias of [adminRoles]. */
+    val roles = admin.roles
     val adminLoading = admin.loading
     val adminLoadingMore = admin.loadingMore
     val adminError = admin.error
@@ -282,6 +285,9 @@ class AppViewModel(
 
     fun markAllRead() = mailbox.markAllRead()
 
+    /** Marks one message read. Read state is local; the backend has no route for it. */
+    fun markRead(messageId: Long) = mailbox.markRead(messageId)
+
     fun verifyActiveAccount() {
         viewModelScope.launch {
             if (mailbox.verifyActiveAccount()) _toast.value = "凭证有效"
@@ -329,6 +335,15 @@ class AppViewModel(
             )
         }
     }
+
+    /**
+     * Whether more address rows remain to load.
+     *
+     * The backend reports a real `count` only on the first page (`offset == 0`);
+     * later pages return 0, so the total is cached from page one and compared
+     * against how many rows are held.
+     */
+    fun hasMoreAddresses(): Boolean = admin.hasMoreAddresses()
 
     fun setAddressQuery(query: String) {
         _addressQuery.value = query
@@ -445,6 +460,9 @@ class AppViewModel(
     fun loadUsers(append: Boolean = false) {
         viewModelScope.launch { admin.loadUsers(_userQuery.value, append) }
     }
+
+    /** Whether more user rows remain to load; see [hasMoreAddresses] for the count quirk. */
+    fun hasMoreUsers(): Boolean = admin.hasMoreUsers()
 
     fun setUserQuery(query: String) {
         _userQuery.value = query

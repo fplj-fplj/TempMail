@@ -12,6 +12,7 @@ import com.tempmail.app.data.model.OpenSettings
 import com.tempmail.app.data.model.SiteCapabilities
 import com.tempmail.app.data.remote.ApiClient
 import com.tempmail.app.data.remote.ApiException
+import com.tempmail.app.data.remote.ApiStage
 import com.tempmail.app.data.remote.TempMailApi
 import com.tempmail.app.mail.MailSyncEngine
 import com.google.gson.Gson
@@ -131,6 +132,12 @@ class MailboxRepository(
         }
         return try {
             val settings = api.fetchOpenSettings(url, credentials.sitePassword)
+                ?: throw ApiException(
+                    status = 502,
+                    rawBody = "empty settings response",
+                    stage = ApiStage.SETTINGS,
+                    path = "/open_api/settings",
+                )
             val capabilities = toCapabilities(url, settings)
             _capabilities.value = capabilities
             prefs.cachedDomainsJson = gson.toJson(settings)
