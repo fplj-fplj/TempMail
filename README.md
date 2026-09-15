@@ -10,12 +10,28 @@
 
 API 地址在应用内填写，**不写死任何服务器**。
 
+## 当前状态
+
+| 项 | 状态 |
+|---|---|
+| CI 编译（`assembleRelease` / `assembleDebug`） | **通过** |
+| 单元测试（90 个，纯 JVM） | **通过** |
+| Release APK 签名 | **已签名并由 `apksigner` 验证** |
+| 真机连通性 / 实际收发 | **未验证** —— 见下方「已知限制」 |
+
+仓库：<https://github.com/fplj-fplj/TempMail>（私有）。
+在 **Actions → Build APK** 的最近一次成功运行里下载 `TempMail-release-apk` 即可安装。
+
+> README 里凡是标为「已核实」的接口行为，都来自阅读上游 Worker 源码（worker `v1.11.1`/`main`），
+> 而不是猜测。但**这台开发机没有 JDK 与 Android SDK**，本机无法编译、安装或运行该应用，
+> 因此「能编译」是 CI 证明的，「能连上你的部署」尚未被任何人验证过。
+
 ---
 
 ## 目录
 
 - [功能](#功能)
-- [从 GitHub Actions 获取 APK](#从-github-actions-获取-apk)
+- [获取 APK](#获取-apk)
 - [本地构建](#本地构建)
 - [首次使用](#首次使用)
 - [验收清单](#验收清单)
@@ -59,40 +75,41 @@ API 地址在应用内填写，**不写死任何服务器**。
 
 ---
 
-## 从 GitHub Actions 获取 APK
+## 获取 APK
 
-推送到 GitHub 后，`.github/workflows/android.yml` 会自动构建。
+仓库已经建好并推送完毕，日常只需从 CI 取产物。
+
+### 下载已构建的 APK
+
+1. 打开 <https://github.com/fplj-fplj/TempMail/actions>
+2. 进入最近一次成功的 **Build APK** 运行
+3. 在页面底部 **Artifacts** 下载 `TempMail-release-apk`（签名版，推荐）
+
+### 重新触发构建
 
 ```bash
-cd "C:\Users\XOS\Temp Mail"
+# 推送到 main 会自动触发
+git add -A && git commit -m "..." && git push origin main
 
-# 1. 初始化仓库（若尚未初始化）
-#    注意：workflow 只在 main 分支上自动触发，所以默认分支要叫 main
-git init -b main
-git add .
-git commit -m "feat: TempMail android client"
-
-# 2. 建一个私有仓库并推送
-gh repo create TempMail --private --source=. --remote=origin --push
-#   或者手工： git remote add origin git@github.com:<你的用户名>/TempMail.git && git push -u origin main
+# 也可以在网页上手动触发：Actions → Build APK → Run workflow
 ```
 
-> 若你的仓库默认分支不是 `main`（例如已是 `master`），把 `.github/workflows/android.yml` 的
-> `on.push.branches` 改成对应分支名，或执行 `git branch -M main` 后重新推送。
+打标签会额外创建 GitHub Release 并把 APK 附上去：
 
-推送完成后：
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
 
-1. 打开仓库的 **Actions** 标签，等待 `Build APK` 运行完成。
-2. 在该次运行的 **Artifacts** 里下载 `TempMail-release-apk`（签名版，推荐）。
-3. 打标签可自动发 Release：
+### CI 做了什么
 
-   ```bash
-   git tag v1.0.0 && git push origin v1.0.0
-   ```
+`.github/workflows/android.yml` 按顺序执行，任一步失败即停止：
 
-也可以在 **Actions → Build APK → Run workflow** 手动触发。
-
-> 首次运行会生成签名密钥库并提交回仓库（见[签名说明](#签名说明)）。若仓库开启了分支保护导致推送失败，workflow 会给出警告，同时把密钥库作为 `release-keystore` artifact 上传，下载后手工提交即可。
+1. `node .tools/check-structure.js` —— 结构自检（**不阻塞构建**，`continue-on-error`）
+2. `./gradlew test` —— 90 个纯 JVM 单测
+3. 生成或复用签名密钥库，并提交回仓库
+4. `./gradlew assembleRelease assembleDebug`
+5. `apksigner verify --print-certs` —— 确认 release APK 真的签过名
+6. 上传两个 APK 产物；若是 tag 则创建 Release
 
 ### 安装
 
@@ -101,11 +118,29 @@ gh repo create TempMail --private --source=. --remote=origin --push
 - `TempMail-*-release.apk` —— 正式版，包名 `com.tempmail.app`，签名稳定，可覆盖升级。
 - `TempMail-*-debug.apk` —— 调试版，包名 `com.tempmail.app.debug`，可与正式版共存。
 
+### 关于从零重建仓库
+
+如果要在别的账号下重建，命令如下。注意 workflow 只在 `main` 分支上触发：
+
+```bash
+git init -b main
+git add .
+git commit -m "feat: TempMail android client"
+gh repo create TempMail --private --source=. --remote=origin --push
+```
+
+> 若默认分支不是 `main`，把 `.github/workflows/android.yml` 的 `on.push.branches` 改成对应名字，
+> 或执行 `git branch -M main` 后重新推送。
+
 ---
 
 ## 本地构建
 
 需要 **JDK 17** 与 **Android SDK（compileSdk 34 + build-tools 34.0.0）**。
+
+> **本项目的开发环境不具备这两个工具链**（当时实测下载速度约 13 KB/s，装齐约需 30 小时以上），
+> 因此**所有构建验证都是在 GitHub Actions 上完成的**，本机从未成功编译过。
+> 下面的命令是标准用法，但在 CI 之外尚未被实际执行过。
 
 ```bash
 # 单元测试（纯 JVM，不需要设备或 SDK 平台）
@@ -125,15 +160,20 @@ gh repo create TempMail --private --source=. --remote=origin --push
 
 ### 结构自检脚本
 
-由于本仓库的源码是在一台没有 JDK / Android SDK 的机器上编写的（无法本地编译验证），仓库里带了一个轻量的结构检查脚本，用来兜住「手写补丁漏了一个括号或写坏了字符串」这类低级错误：
+CI 编译之前会跑一个轻量的结构检查，用来兜住「手写补丁漏了一个括号、写坏了字符串、注释没闭合」这类低级错误：
 
 ```bash
 node .tools/check-structure.js
 ```
 
-它会做三件事：检查所有 Kotlin 文件的分隔符配对（正确处理注释、字符字面量、`$name` / `${...}` 模板、三引号原始字符串与中文里的撇号）、检查 XML 是否闭合、检查 workflow 关键步骤是否存在。CI 里也会跑一次（`continue-on-error`，不阻塞构建）。
+它检查：分隔符配对（正确处理注释、字符字面量、`$name` / `${...}` 模板、三引号原始字符串、中文里的撇号）、
+**每个文件末尾的块注释嵌套深度必须为 0**、参数列表内不得出现块注释、UTF-8 BOM、GBK 乱码、XML 闭合、workflow 关键步骤。
 
-该脚本不是编译器，**不能替代 `./gradlew assembleRelease`**。
+这两条注释规则不是凑数：开发期间「注释里写了 `/open_api/*`，Kotlin 块注释会嵌套，导致注释永不闭合」
+这一个字符就产生了约 80 个无关的 `Unresolved reference` 报错，而当时那版检查器**忽略注释内容，在坏掉的代码树上报了 PASS**。
+现在这两条规则都用注入探针验证过能抓到对应缺陷。
+
+> 该脚本不是编译器，**不能替代 `./gradlew assembleRelease`**。
 
 ### 构建期可选变量
 
@@ -166,6 +206,10 @@ node .tools/check-structure.js
 
 ## 验收清单
 
+已被 CI 证明的部分：**编译通过、90 个单测通过、release APK 已签名并通过 `apksigner` 校验**。
+下面这些**都还没有人跑过** —— 需要你在真机上逐条验证：
+
+- [ ] 从 Actions 下载 `TempMail-release-apk`，能正常安装到手机
 - [ ] 设置页填 API 地址后「测试连接」成功，显示域名列表与服务端 `version`
 - [ ] 收件箱点「生成随机邮箱」，数秒内出现形如 `xxxxxxxxxx@你的域名` 的地址
 - [ ] 点击地址可复制，剪贴板内容正确
@@ -183,19 +227,22 @@ node .tools/check-structure.js
 - [ ] 管理 → 用户：列表、创建、设置角色、重置密码可用
 - [ ] 危险操作（删邮箱 / 清空收件箱 / 删用户）都有二次确认
 
+> 特别注意前两条：**编译通过不等于能连上你的 Worker**。若你的部署启用了 Turnstile，
+> 「生成随机邮箱」会被服务器拒绝，属预期行为，请走「导入/登录」。
+
 ---
 
 ## 签名说明
 
-**密钥库由 CI 首次运行时生成并提交回仓库**，路径：`keystore/tempmail-release.keystore`
+密钥库已经在仓库里：`keystore/tempmail-release.keystore`（由 CI 首次运行生成并提交回仓库，commit `8af35df`）。
 
 - 别名 `tempmail`，签名口令已迁移到私密配置`（store 与 key 相同），RSA 2048，有效期 30 年。
-- CI 第一次运行发现该文件不存在时，会用同样的参数生成它并 `git push` 回仓库（提交信息带 `[skip ci]`，不会触发二次构建）；之后每次构建都复用同一个密钥库，因此**签名一致，可以覆盖安装升级**。
-- 生成步骤是幂等的：文件已存在时直接 `keytool -list` 校验后跳过，绝不重新生成。
-- 若仓库开启了分支保护导致推送失败，workflow 只给警告不会失败，同时把密钥库作为 `release-keystore` artifact 上传 —— 下载后手工提交到 `keystore/tempmail-release.keystore` 即可保持签名稳定。
-- 仓库是私有的，口令等同仓库本身的安全级别。想换成自己的密钥库就替换该文件并同步修改 workflow 里的 `env`；但**换密钥库等于换签名，已安装的版本必须先卸载**。
-
-### 为什么不把 JWT 加密存储
+- 生成步骤是幂等的：文件不存在才生成，存在时只做 `keytool -list` 校验后跳过，**绝不重新生成**，
+  因此每次构建签名一致，可以覆盖安装升级。
+- 若仓库开启了分支保护导致回写失败，workflow 只给警告不会失败，同时把密钥库作为
+  `release-keystore` artifact 上传 —— 下载后手工提交到 `keystore/tempmail-release.keystore` 即可保持签名稳定。
+- 仓库是私有的，口令等同仓库本身的安全级别。**若将来要公开此仓库，请先换掉这个密钥库。**
+  换成自己的密钥库就替换该文件并同步修改 workflow 里的 `env`；但**换密钥库等于换签名，已安装的版本必须先卸载**。
 
 ### 为什么不把 JWT 加密存储
 
@@ -248,6 +295,15 @@ app/src/main/java/com/tempmail/app/
 | 连接失败 / 超时 | 检查地址是否需要 `https`、Worker 是否正常（浏览器打开 `你的地址/health_check` 应返回 `OK`）。明文 HTTP 已放行，本地 `wrangler dev` 可直接用 |
 | 管理页删除邮箱后无法恢复 | 这是设计如此：`DELETE /admin/delete_address/:id` 会在一个事务里级联删除该邮箱的全部邮件、发件、发件人记录与用户绑定 |
 | 覆盖安装失败（解析包错误） | 签名或包名变了。确认用的是 `release` 版本且密钥库未被替换；换过密钥库则需先卸载 |
+
+### 开发/推送相关
+
+| 现象 | 说明 |
+|---|---|
+| `git push` 报 `Failed to connect to github.com port 443` | 这台开发机上 `github.com:443` 不通（`api.github.com` 通）。可用 `.tools/push-via-api.js <owner/repo> <branch>` 走 GitHub API 提交；它按 blob 内容与文件模式计算差异，`--dry-run` 可先预览 |
+| 本地 `git log` 与远端 SHA 不一致 | 用 API 推送时服务端会重建 commit（committer/日期不同），**树内容一致**。用 `git fetch origin && git reset --hard origin/main` 对齐 |
+| `./gradlew` 报 `Permission denied`（Linux/macOS） | 若从 Windows 复制的仓库丢了可执行位：`git update-index --chmod=+x gradlew` |
+| CI 在 `Set up Gradle` 步骤失败并提示 `unknown Gradle Wrapper JAR` | `gradle/wrapper/gradle-wrapper.jar` 必须是 Gradle 官方发布的那一个（sha256 前缀 `cb0da675`）。从发行包的 `lib/plugins/` 里取的副本校验不过 |
 
 ---
 
