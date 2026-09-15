@@ -381,14 +381,16 @@ function checkCommentNesting(text) {
   }
 
   if (depth > 0) {
-    // Report the offending text lines: those carrying a nested opener.
+    // The decisive invariant: a file must end with every block comment closed.
+    // A depth above zero means a comment consumed its own terminator, which is
+    // what a `/*` inside comment text does.
+    issues.push(
+      `file ends with block-comment depth ${depth}: a comment is never closed`,
+    );
     for (const l of text.split('\n')) {
       const t = l.trimStart();
       if ((t.startsWith('*') || t.startsWith('//')) && /\/\*/.test(l) && !/\/\\\*/.test(l)) {
-        issues.push(
-          `nested '/*' inside comment text leaves the comment unclosed ` +
-            `(write '/\\*' instead): ${l.trim().slice(0, 80)}`,
-        );
+        issues.push(`likely cause — comment text contains '/*': ${l.trim().slice(0, 80)}`);
       }
     }
   }
