@@ -88,7 +88,7 @@ object MimeParser {
             .filter { it.isAttachment }
             .map {
                 AttachmentInfo(
-                    filename = decodeMimeWords(it.filename()) ?: "",
+                    filename = decodeMimeWords(it.filename()),
                     mimeType = it.contentType,
                     sizeBytes = it.estimatedSize(),
                 )

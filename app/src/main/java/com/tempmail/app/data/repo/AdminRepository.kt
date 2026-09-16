@@ -217,7 +217,10 @@ class AdminRepository(
 
     private fun handle(e: Throwable): String = when (e) {
         is ApiException -> e.userMessage()
-        else -> e.message ?: "未知错误"
+        // Keep the exception KIND: `Throwable.message` is null for several common
+        // failures, and collapsing them all into "未知错误" made the cause
+        // impossible to identify from the UI.
+        else -> ApiException.describeForUser(e)
     }
 
     // ---- Tier A: dashboard ------------------------------------------------

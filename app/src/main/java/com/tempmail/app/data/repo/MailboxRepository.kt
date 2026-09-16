@@ -130,6 +130,13 @@ class MailboxRepository(
             _error.value = "请先填写 API 地址"
             return null
         }
+        // Reject unusable input here rather than letting OkHttp throw later with
+        // an IllegalArgumentException that carries no useful message.
+        if (!ApiClient.looksLikeValidBaseUrl(url)) {
+            _error.value =
+                "API 地址格式不正确：$url\n请填写完整地址，例如 https://mail.example.com"
+            return null
+        }
         return try {
             val settings = api.fetchOpenSettings(url, credentials.sitePassword)
                 ?: throw ApiException(
@@ -156,7 +163,10 @@ class MailboxRepository(
             }
             null
         } catch (e: Exception) {
-            _error.value = e.message ?: "未知错误"
+            // Keep the exception KIND in the message. `Throwable.message` is null
+            // for several common failures, which previously surfaced as the
+            // undiagnosable "未知错误".
+            _error.value = "检查服务器时出错：${ApiException.describeForUser(e)}"
             null
         }
     }

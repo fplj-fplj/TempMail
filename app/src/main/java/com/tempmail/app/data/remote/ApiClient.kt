@@ -1,6 +1,7 @@
 package com.tempmail.app.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.JsonIOException
 import com.google.gson.JsonParseException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -9,6 +10,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -64,21 +66,12 @@ class ApiClient(
         stage: ApiStage,
         auth: Auth = Auth(),
         adminRequest: Boolean = false,
-    ): T? = execute(baseUrl, path, "GET", null, stage, auth, adminRequest)
-        ?.let { body -> gson.fromJson(body, type) }
-
-    fun <T> getList(
-        baseUrl: String,
-        path: String,
-        elementType: java.lang.reflect.Type,
-        stage: ApiStage,
-        auth: Auth = Auth(),
-        adminRequest: Boolean = false,
-    ): List<T>? = execute(baseUrl, path, "GET", null, stage, auth, adminRequest)
-        ?.let { body ->
-            @Suppress("UNCHECKED_CAST")
-            gson.fromJson<List<T>>(body, elementType) as List<T>
-        }
+    ): T? = parse(
+        execute(baseUrl, path, "GET", null, stage, auth, adminRequest),
+        type,
+        path,
+        stage,
+    )
 
     fun <T> post(
         baseUrl: String,
@@ -88,10 +81,12 @@ class ApiClient(
         stage: ApiStage,
         auth: Auth = Auth(),
         adminRequest: Boolean = false,
-    ): T? = execute(baseUrl, path, "POST", body, stage, auth, adminRequest)
-        ?.let { responseBody ->
-            if (responseBody.isBlank()) null else gson.fromJson(responseBody, type)
-        }
+    ): T? = parse(
+        execute(baseUrl, path, "POST", body, stage, auth, adminRequest),
+        type,
+        path,
+        stage,
+    )
 
     fun <T> delete(
         baseUrl: String,
@@ -100,10 +95,74 @@ class ApiClient(
         stage: ApiStage,
         auth: Auth = Auth(),
         adminRequest: Boolean = false,
-    ): T? = execute(baseUrl, path, "DELETE", null, stage, auth, adminRequest)
-        ?.let { body -> if (body.isBlank()) null else gson.fromJson(body, type) }
+    ): T? = parse(
+        execute(baseUrl, path, "DELETE", null, stage, auth, adminRequest),
+        type,
+        path,
+        stage,
+    )
 
     // ---- core -------------------------------------------------------------
+
+    /**
+     * Deserialises a response body, turning each failure mode into a distinct
+     * [ApiException] instead of letting Gson throw something whose `message` may
+     * be null (which previously surfaced to the user as "未知错误").
+     *
+     * A `null` return means the body was literally `null` or empty, which several
+     * endpoints on this backend use deliberately (`/api/parsed_mail/:id` returns
+     * HTTP 200 with a `null` body for a mail that no longer exists).
+     */
+    private fun <T> parse(bodyText: String?, type: Class<T>, path: String, stage: ApiStage): T? {
+        if (bodyText == null || bodyText.isBlank()) return null
+        val trimmed = bodyText.trim()
+
+        // A frontend page served by a catch-all route looks exactly like this.
+        if (trimmed.startsWith("<")) {
+            throw ApiException(
+                status = ApiException.STATUS_BAD_BODY,
+                rawBody = trimmed.take(200),
+                stage = stage,
+                path = path,
+            )
+        }
+        // A bare JSON literal `null` is a valid "nothing here" answer.
+        if (trimmed == "null") return null
+
+        val parsed = try {
+            gson.fromJson(trimmed, type)
+        } catch (e: JsonParseException) {
+            throw ApiException(
+                status = ApiException.STATUS_BAD_JSON,
+                rawBody = trimmed.take(200),
+                stage = stage,
+                path = path,
+                cause = e,
+            )
+        } catch (e: JsonIOException) {
+            throw ApiException(
+                status = ApiException.STATUS_BAD_JSON,
+                rawBody = trimmed.take(200),
+                stage = stage,
+                path = path,
+                cause = e,
+            )
+        }
+
+        // Gson silently yields null when the JSON has the wrong shape entirely
+        // (e.g. `[]` or `"text"` where an object was expected). Reporting that is
+        // far more useful than returning null and letting the caller blame the
+        // network.
+        if (parsed == null && trimmed != "null") {
+            throw ApiException(
+                status = ApiException.STATUS_BAD_SHAPE,
+                rawBody = trimmed.take(200),
+                stage = stage,
+                path = path,
+            )
+        }
+        return parsed
+    }
 
     /**
      * Runs one request and returns the response body, or `null` for an empty
@@ -118,7 +177,22 @@ class ApiClient(
         auth: Auth,
         adminRequest: Boolean,
     ): String? {
-        val url = normalizeBaseUrl(baseUrl) + path
+        val normalized = normalizeBaseUrl(baseUrl)
+
+        // Validate before handing the URL to OkHttp. Building a Request with a
+        // malformed URL throws IllegalArgumentException from inside OkHttp, which
+        // carries no useful message and previously reached the user as a generic
+        // failure. Checking here turns it into something actionable.
+        if (normalized.isEmpty() || normalized.toHttpUrlOrNull() == null) {
+            throw ApiException(
+                status = ApiException.STATUS_BAD_BASE_URL,
+                rawBody = baseUrl,
+                stage = stage,
+                path = path,
+            )
+        }
+
+        val url = normalized + path
         val builder = Request.Builder().url(url)
 
         // x-lang selects the language of the backend's plain-text errors.
@@ -150,6 +224,8 @@ class ApiClient(
             throw ApiException.timeout(path, stage, e)
         } catch (e: UnknownHostException) {
             throw ApiException.network(path, stage, e)
+        } catch (e: ConnectException) {
+            throw ApiException.network(path, stage, e)
         } catch (e: SSLException) {
             throw ApiException.network(path, stage, e)
         } catch (e: IOException) {
@@ -169,27 +245,12 @@ class ApiClient(
 
             if (text.isBlank()) return null
 
-            // Some proxies answer with an HTML error page; surface that as a
-            // server-side problem rather than a confusing JSON parse crash.
-            if (text.trimStart().startsWith("<")) {
-                throw ApiException(
-                    if (res.code == 200) 502 else res.code,
-                    text,
-                    stage,
-                    path,
-                )
-            }
+            // HTML detection lives in parse(), which can label the failure
+            // precisely ("this looks like a frontend page URL"). Doing it here as
+            // well would overwrite that status with a generic 502.
             return text
         }
     }
-
-    /** Throws [ApiException] wrapping a JSON parse failure. */
-    fun <T> parseOrThrow(body: String, type: Class<T>, path: String, stage: ApiStage): T? =
-        try {
-            gson.fromJson(body, type)
-        } catch (e: JsonParseException) {
-            throw ApiException(502, "unexpected response shape: ${body.take(200)}", stage, path, e)
-        }
 
     companion object {
         const val DEFAULT_TIMEOUT_SECONDS = 20L
@@ -202,17 +263,37 @@ class ApiClient(
          *  - trims whitespace
          *  - assumes `https://` when no scheme is given
          *  - drops trailing slashes so paths can be concatenated directly
+         *  - returns "" for input that cannot become a usable base URL
+         *
+         * Two subtle traps are handled here, both of which produced a confusing
+         * "network failure" for what is really bad input:
+         *
+         *  1. `https://` must not be stripped to `https:`, which is not a URL.
+         *  2. A scheme-only value such as `https:` must be recognised as ALREADY
+         *     having a scheme. Matching only on `https://` treated `https:` as a
+         *     bare host and prefixed it, yielding `https://https:` — structurally
+         *     valid (host "https"), so it was actually sent and then failed DNS
+         *     resolution instead of being reported as malformed input.
          */
         fun normalizeBaseUrl(input: String): String {
             var value = input.trim()
             if (value.isEmpty()) return ""
-            if (!value.startsWith("http://", ignoreCase = true) &&
-                !value.startsWith("https://", ignoreCase = true)
-            ) {
-                value = "https://$value"
-            }
-            return value.trimEnd('/')
+
+            // Detect any `scheme:` form, with or without slashes.
+            val hadScheme = SCHEME_REGEX.containsMatchIn(value)
+            if (!hadScheme) value = "https://$value"
+
+            value = value.trimEnd('/')
+
+            // After stripping, a scheme with no host is unusable.
+            if (value.matches(NOTHING_BUT_SCHEME)) return ""
+            return value
         }
+
+        /** `http:`, `https:`, or `scheme://` with no host. */
+        private val NOTHING_BUT_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:(//)?$")
+
+        private val SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:")
 
         /** Cheap sanity check so obviously bad input is rejected locally. */
         fun looksLikeValidBaseUrl(input: String): Boolean {
