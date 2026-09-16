@@ -68,7 +68,6 @@ import com.tempmail.app.ui.components.copyToClipboard
 @Composable
 fun InboxScreen(
     viewModel: AppViewModel,
-    baseUrlConfigured: Boolean,
     onOpenMessage: (Message) -> Unit,
     onGoToSettings: () -> Unit,
     onGoToMailboxes: () -> Unit,
@@ -76,6 +75,10 @@ fun InboxScreen(
     val context = LocalContext.current
     val messages by viewModel.messages.collectAsState()
     val account by viewModel.activeAccount.collectAsState()
+    // Observed, not passed in as a one-off value. The previous snapshot meant that
+    // saving an address in Settings left the inbox claiming no server was
+    // configured until the app was restarted.
+    val baseUrlConfigured by viewModel.configured.collectAsState()
     val syncing by viewModel.syncing.collectAsState()
     val error by viewModel.mailboxError.collectAsState()
     val notice by viewModel.mailboxNotice.collectAsState()

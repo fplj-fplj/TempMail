@@ -53,7 +53,6 @@ import com.tempmail.app.ui.components.NoticeBanner
 @Composable
 fun SettingsScreen(
     viewModel: AppViewModel,
-    onSaved: () -> Unit,
 ) {
     val app = TempMailApp.get()
     val capabilities by viewModel.capabilities.collectAsState()
@@ -135,7 +134,6 @@ fun SettingsScreen(
                             viewModel.saveServerConfig(baseUrlInput, sitePasswordInput)
                             app.credentials.adminPassword = adminPasswordInput.trim()
                             viewModel.probeServer()
-                            onSaved()
                         },
                         enabled = !syncing && baseUrlInput.isNotBlank(),
                     ) {
@@ -145,7 +143,6 @@ fun SettingsScreen(
                         onClick = {
                             viewModel.saveServerConfig(baseUrlInput, sitePasswordInput)
                             app.credentials.adminPassword = adminPasswordInput.trim()
-                            onSaved()
                             viewModel.showToast("已保存")
                         },
                     ) {
@@ -314,7 +311,6 @@ fun SettingsScreen(
                 sitePasswordInput = ""
                 adminPasswordInput = ""
                 pollSeconds = PollInterval.NORMAL.seconds
-                onSaved()
             },
             onDismiss = { confirmWipe = false },
         )

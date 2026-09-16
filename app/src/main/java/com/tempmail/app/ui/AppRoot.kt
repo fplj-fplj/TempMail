@@ -94,7 +94,6 @@ fun AppRoot() {
 
     val toast by viewModel.toast.collectAsState()
     val adminSignedIn by viewModel.adminSignedIn.collectAsState()
-    var configured by remember { mutableStateOf(app.mailboxRepository.isConfigured) }
 
     LaunchedEffect(toast) {
         val pending = toast
@@ -174,7 +173,6 @@ fun AppRoot() {
                 null -> when (tab) {
                     AppTab.INBOX -> InboxScreen(
                         viewModel = viewModel,
-                        baseUrlConfigured = configured,
                         onOpenMessage = { overlay = Overlay.Mail(it) },
                         onGoToSettings = { selectedTabName = AppTab.SETTINGS.name },
                         onGoToMailboxes = { selectedTabName = AppTab.MAILBOXES.name },
@@ -191,10 +189,7 @@ fun AppRoot() {
                         onOpenUser = { overlay = Overlay.AdminUserDetail(it) },
                     )
 
-                    AppTab.SETTINGS -> SettingsScreen(
-                        viewModel = viewModel,
-                        onSaved = { configured = app.mailboxRepository.isConfigured },
-                    )
+                    AppTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
                 }
             }
         }

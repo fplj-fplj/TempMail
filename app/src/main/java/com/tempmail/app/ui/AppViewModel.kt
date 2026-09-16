@@ -297,6 +297,9 @@ class AppViewModel(
     // ---- settings ---------------------------------------------------------
 
     /** Whether an API base URL has been saved yet. */
+    /** Whether an API address has been saved. Reactive, so saving updates the UI. */
+    val configured: StateFlow<Boolean> = mailbox.configured
+
     fun isConfigured(): Boolean = mailbox.isConfigured
 
     fun saveServerConfig(baseUrl: String, sitePassword: String) {

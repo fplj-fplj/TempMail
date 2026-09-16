@@ -89,15 +89,29 @@ class MailboxRepository(
             prefs.language = value
         }
 
+    /**
+     * The configured API address, as observable state.
+     *
+     * This used to be a plain `get()` reading SharedPreferences, which the UI
+     * sampled once with `remember`. Saving an address in Settings therefore did
+     * not update the inbox, which kept claiming no server was configured until
+     * the app was restarted.
+     */
+    private val _configured = MutableStateFlow(false)
+    val configured: StateFlow<Boolean> = _configured.asStateFlow()
+
     fun updateBaseUrl(raw: String) {
-        prefs.baseUrl = ApiClient.normalizeBaseUrl(raw)
+        val normalized = ApiClient.normalizeBaseUrl(raw)
+        prefs.baseUrl = normalized
+        _configured.value = normalized.isNotBlank()
     }
 
-    val isConfigured: Boolean get() = prefs.baseUrl.isNotBlank()
+    val isConfigured: Boolean get() = _configured.value
 
     /** Loads persisted state into the flows. Call once at startup. */
     fun loadFromStorage() {
         _accounts.value = credentials.accounts
+        _configured.value = prefs.baseUrl.isNotBlank()
         val active = credentials.activeAccount()
         _activeAccount.value = active
         active?.let {
