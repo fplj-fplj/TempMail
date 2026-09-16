@@ -138,17 +138,23 @@ gh repo create TempMail --private --source=. --remote=origin --push
 
 需要 **JDK 17** 与 **Android SDK（compileSdk 34 + build-tools 34.0.0）**。
 
-> **本项目的开发环境不具备这两个工具链**（当时实测下载速度约 13 KB/s，装齐约需 30 小时以上），
-> 因此**所有构建验证都是在 GitHub Actions 上完成的**，本机从未成功编译过。
-> 下面的命令是标准用法，但在 CI 之外尚未被实际执行过。
+> 本机现已装好这套工具链（JDK：`D:\android-toolchain\jdk17`，SDK：`D:\android-toolchain\sdk`），
+> 下面的命令**都已在本机实际执行通过**。此前「无法本地编译、只能靠 CI」的说明已不适用。
+> `local.properties` 指向该 SDK，已被 gitignore，不会进仓库。
 
 ```bash
-# 单元测试（纯 JVM，不需要设备或 SDK 平台）
+# 单元测试（纯 JVM，不需要设备）
 ./gradlew test
 
 # 构建（没有密钥库时 release 会跳过签名，不会报错）
 ./gradlew assembleDebug
 ./gradlew assembleRelease
+```
+
+若 `./gradlew` 因下载不到 Gradle 发行包而失败，可直接用本机缓存的那一份：
+
+```bash
+"%USERPROFILE%\.gradle\wrapper\dists\gradle-8.7-bin\*\gradle-8.7\bin\gradle.bat" test
 ```
 
 产物位置：
@@ -157,6 +163,14 @@ gh repo create TempMail --private --source=. --remote=origin --push
 - `app/build/outputs/apk/debug/app-debug.apk`
 
 用 Android Studio 打开仓库根目录也可以直接构建（`gradle/wrapper` 已固定 Gradle 8.7）。
+
+### 为什么测试里有一个自写的 HTTP 服务器
+
+`app/src/test/.../ApiClientHttpTest.kt` 用裸 `ServerSocket` 起了一个极小的 HTTP 服务器，
+端到端验证 `ApiClient` 对各种响应的处理。「API 地址填错会怎样表现」这类问题只靠读代码判断不出来，
+必须真的发一次请求才能观察到 —— 上一轮的真实故障就是这种。
+
+这里没有用 `com.sun.net.httpserver`：Android 单元测试编译会遮蔽 JDK 平台类，它不可用。
 
 ### 结构自检脚本
 
@@ -281,6 +295,9 @@ app/src/main/java/com/tempmail/app/
 | 现象 | 原因与处理 |
 |---|---|
 | `站点密码可能不正确` / `401 CustomAuthPasswordMsg` | 服务器配置了 `PASSWORDS`，需在设置里填写站点密码。该头对除 `/open_api/*` 外的所有路径都必需 |
+| 提示「服务器返回的不是接口数据。请确认填的是 Worker/API 地址，而不是网页版前端页面地址」 | 这个地址返回了 HTML 而不是 JSON。**这里要填 API 地址**（`https://mail.你的域`），不要填网页版前端的地址/路径 |
+| 提示「API 地址格式不正确」 | 地址没写全，例如只写了 `https://` 或含空格。请写成 `https://mail.example.com` 这样 |
+| 提示「检查服务器时出错：某某Exception（无消息）」 | 这是应用内部的意外错误。请把括号里的**异常类名**发出来 —— 之前这里只会显示「未知错误」，无法定位 |
 | `管理员密码不正确`（管理页） | 密码与 `ADMIN_PASSWORDS` 不符。注意登录接口用 **SHA-256** 校验、`x-admin-auth` 用**明文**，本项目已自动处理，无需你切换 |
 | 管理页怎么都进不去，任意密码都提示错误 | 检查服务器是否设了 `DISABLE_ADMIN_PASSWORD_CHECK=true`；若设了，登录页会直接显示提示，留空点登录即可 |
 | `Invalid address credential` | 邮箱 JWT 无效/不属于该部署。重新用「导入/登录」导入该邮箱；JWT 本身无过期时间，通常是地址被删或 `JWT_SECRET` 变了 |
