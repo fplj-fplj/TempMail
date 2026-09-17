@@ -277,7 +277,7 @@ class MailboxRepository(
             _error.value = describeCreateFailure(e)
             null
         } catch (e: Exception) {
-            _error.value = e.message ?: "创建邮箱失败"
+            _error.value = ApiException.describeForUser(e)
             null
         } finally {
             _syncing.value = false
@@ -355,7 +355,7 @@ class MailboxRepository(
             _error.value = e.userMessage()
             null
         } catch (e: Exception) {
-            _error.value = e.message ?: "导入失败"
+            _error.value = ApiException.describeForUser(e)
             null
         } finally {
             _syncing.value = false
@@ -396,7 +396,7 @@ class MailboxRepository(
             }
             null
         } catch (e: Exception) {
-            _error.value = e.message ?: "登录失败"
+            _error.value = ApiException.describeForUser(e)
             null
         } finally {
             _syncing.value = false
@@ -453,7 +453,7 @@ class MailboxRepository(
             _error.value = e.userMessage()
             false
         } catch (e: Exception) {
-            _error.value = e.message ?: "删除失败"
+            _error.value = ApiException.describeForUser(e)
             false
         }
     }
@@ -564,7 +564,7 @@ class MailboxRepository(
             }
             false
         } catch (e: Exception) {
-            _error.value = e.message ?: "删除失败"
+            _error.value = ApiException.describeForUser(e)
             false
         }
     }

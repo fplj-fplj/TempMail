@@ -12,6 +12,7 @@ import com.tempmail.app.data.model.PollInterval
 import com.tempmail.app.data.remote.AdminAddressSort
 import com.tempmail.app.data.remote.SortDirection
 import com.tempmail.app.data.repo.AdminRepository
+import com.tempmail.app.data.remote.ApiException
 import com.tempmail.app.data.repo.MailboxRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -451,7 +452,7 @@ class AppViewModel(
                     _adminMailTotal.value = if (reported > 0) reported else parsed.size
                 }
             } catch (e: Exception) {
-                _toast.value = e.message ?: "读取邮件失败"
+                _toast.value = ApiException.describeForUser(e)
             } finally {
                 _adminMailLoading.value = false
             }
@@ -465,7 +466,7 @@ class AppViewModel(
                 _adminMailRows.value = _adminMailRows.value.filterNot { it.id == mailId }
                 _toast.value = "已删除邮件"
             } catch (e: Exception) {
-                _toast.value = e.message ?: "删除失败"
+                _toast.value = ApiException.describeForUser(e)
             }
         }
     }
