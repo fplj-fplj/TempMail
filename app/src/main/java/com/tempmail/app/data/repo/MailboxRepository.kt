@@ -485,7 +485,14 @@ class MailboxRepository(
 
             // Merge by id, keeping locally-recorded read flags for mail the
             // server re-sends (ids are stable, so this is exact).
-            val existing = if (full) emptyList() else cache.readMessages(account)
+            //
+            // CRITICAL: always read the existing cache, even on full sync.
+            // A full reload fetches every page from the server, but the
+            // server has no concept of "read" — that state is local-only.
+            // Passing an empty list here would silently discard every
+            // user-set read flag on pull-to-refresh or first-launch,
+            // making all mail appear unread again.
+            val existing = cache.readMessages(account)
             val byId = LinkedHashMap<Long, Message>()
             existing.forEach { byId[it.id] = it }
             result.newMessages.forEach { incoming ->
