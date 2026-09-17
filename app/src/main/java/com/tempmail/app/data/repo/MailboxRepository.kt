@@ -497,9 +497,12 @@ class MailboxRepository(
                 }
             }
             val merged = byId.values.sortedByDescending { it.id }
-            cache.writeMessages(account, merged)
-            // Only advance the anchor forward, never backwards.
-            if (result.maxId > anchor) cache.writeAnchor(account, result.maxId)
+            // Atomic write: messages + anchor in one SharedPreferences edit.
+            // Without this, a crash between two separate edits would leave the
+            // anchor advanced but the message list stale, silently skipping new
+            // mail on next launch.
+            val newAnchor = if (result.maxId > anchor) result.maxId else -1L
+            cache.writeMessagesAndAnchor(account, merged, newAnchor)
 
             _messages.value = merged
             _lastSyncAt.value = System.currentTimeMillis()

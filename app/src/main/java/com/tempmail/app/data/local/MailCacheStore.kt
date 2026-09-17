@@ -56,6 +56,22 @@ class MailCacheStore(context: Context) {
     }
 
     /**
+     * Atomically writes both the message list and the sync anchor.
+     *
+     * Without this, a crash between two separate edits would leave the anchor
+     * advanced but the message list stale, causing new mail above the old
+     * anchor to be silently skipped on the next launch. SharedPreferences
+     * guarantees atomicity only within a single apply/commit call.
+     */
+    fun writeMessagesAndAnchor(account: Account, messages: List<Message>, maxId: Long) {
+        val trimmed = messages.sortedByDescending { it.id }.take(MAX_CACHED)
+        prefs.edit {
+            putString(cacheKey(account), gson.toJson(trimmed))
+            if (maxId > 0L) putLong(anchorKey(account), maxId)
+        }
+    }
+
+    /**
      * Marks a message read. Read state is local only: the backend does expose an
      * `is_unread` column but no routed endpoint to update it, and the column is
      * missing on older revisions.
