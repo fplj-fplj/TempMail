@@ -144,10 +144,22 @@ class AppViewModel(
         if (seconds <= 0 || account == null) return
 
         pollJob = viewModelScope.launch {
+            var consecutiveFailures = 0
             while (isActive) {
-                delay(seconds * 1000L)
+                // Back off exponentially on repeated failures so a dead server
+                // or broken network does not drain the battery at the normal
+                // poll rate. A single success resets the counter.
+                val backoffMultiplier = when {
+                    consecutiveFailures <= 1 -> 1
+                    consecutiveFailures <= 3 -> 2
+                    consecutiveFailures <= 6 -> 4
+                    else -> 8
+                }
+                delay(seconds * 1000L * backoffMultiplier)
+
                 // sync() is re-entrant-safe: it returns early if one is in flight.
-                mailbox.sync(full = false)
+                val ok = mailbox.sync(full = false)
+                consecutiveFailures = if (ok) 0 else consecutiveFailures + 1
             }
         }
     }

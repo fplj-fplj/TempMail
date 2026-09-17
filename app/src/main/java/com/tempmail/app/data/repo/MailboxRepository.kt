@@ -509,7 +509,10 @@ class MailboxRepository(
             _error.value = e.userMessage()
             false
         } catch (e: Exception) {
-            _error.value = e.message ?: "同步失败"
+            // Keep the exception kind: Throwable.message is null for NPE and
+            // several other JVM failures, so collapsing to a fixed string
+            // discards the only diagnostic signal.
+            _error.value = ApiException.describeForUser(e)
             false
         } finally {
             _syncing.value = false
@@ -525,7 +528,7 @@ class MailboxRepository(
             _error.value = e.userMessage()
             null
         } catch (e: Exception) {
-            _error.value = e.message ?: "读取邮件失败"
+            _error.value = ApiException.describeForUser(e)
             null
         }
     }
