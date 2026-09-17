@@ -125,7 +125,7 @@ class AdminRepository(
             }
             false
         } catch (e: Exception) {
-            _error.value = e.message ?: "登录失败"
+            _error.value = ApiException.describeForUser(e)
             false
         } finally {
             _loading.value = false
@@ -277,10 +277,20 @@ class AdminRepository(
             } else {
                 rows
             }
-            // A non-empty page with count 0 means we are past page one.
+            // The backend only reports a real `count` on the first page; later
+            // pages return 0. Treating that 0 as the total would make
+            // hasMoreAddresses() flip to false immediately and the user could
+            // never load page two. On append we therefore keep the previously
+            // captured total; on refresh we only trust a positive count and
+            // otherwise infer "at least this many" from the current page so
+            // the next load-more can still fire.
             val reportedCount = page.count ?: 0
             if (!append) {
                 _addressTotal.value = if (reportedCount > 0) reportedCount else rows.size
+            } else if (_addressTotal.value == null && reportedCount > 0) {
+                // First page was loaded before this code path existed or the
+                // total got lost; recover it opportunistically.
+                _addressTotal.value = reportedCount
             }
             _error.value = null
             true
@@ -435,9 +445,14 @@ class AdminRepository(
             } else {
                 rows
             }
+            // Same backend quirk as addresses: only the first page carries a
+            // real total. Treating a later-page 0 as the total would make
+            // hasMoreUsers() return false and trap the user on page one.
             val reportedCount = page.count ?: 0
             if (!append) {
                 _userTotal.value = if (reportedCount > 0) reportedCount else rows.size
+            } else if (_userTotal.value == null && reportedCount > 0) {
+                _userTotal.value = reportedCount
             }
             _error.value = null
             true
