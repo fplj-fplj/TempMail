@@ -327,6 +327,12 @@ class AppViewModel(
     fun wipeEverything() {
         stopPolling()
         mailbox.wipeLocalData()
+        // Admin state lives in a separate repository and is not touched by
+        // mailbox.wipeLocalData(). Without an explicit sign-out the admin tab
+        // would keep showing stale addresses/users/statistics, and any error
+        // or notice banner from the previous session would remain visible.
+        admin.signOut()
+        _toast.value = null
     }
 
     // ---- admin actions ----------------------------------------------------
