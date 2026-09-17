@@ -332,6 +332,14 @@ class AppViewModel(
         // would keep showing stale addresses/users/statistics, and any error
         // or notice banner from the previous session would remain visible.
         admin.signOut()
+        // UI flows that are not owned by either repository must also be reset,
+        // otherwise the detail overlay, admin mail browser and search fields
+        // retain stale content after a wipe until the app is restarted.
+        _detailMessage.value = null
+        _adminMailRows.value = emptyList()
+        _adminMailTotal.value = null
+        _addressQuery.value = ""
+        _userQuery.value = ""
         _toast.value = null
     }
 
