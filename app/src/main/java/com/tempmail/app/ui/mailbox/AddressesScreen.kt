@@ -75,7 +75,9 @@ fun AddressesScreen(
     var showImport by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Account?>(null) }
 
-    val baseUrlConfigured = viewModel.isConfigured()
+    // Observed, not sampled: the previous snapshot meant saving an address in
+    // Settings left this screen's buttons disabled until the app was restarted.
+    val baseUrlConfigured by viewModel.configured.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
