@@ -238,7 +238,16 @@ class AppViewModel(
     }
 
     fun openMessage(message: Message) {
-        mailbox.markRead(message.id)
+        // markRead writes to SharedPreferences synchronously. If that write
+        // fails (disk full, XML corruption, etc.) it must not prevent the
+        // detail view from opening — showing the mail is more important than
+        // persisting the read flag. The flag will be retried on next sync.
+        try {
+            mailbox.markRead(message.id)
+        } catch (_: Exception) {
+            // Swallow: the UI still shows the message; the read state may be
+            // stale until the next successful cache write.
+        }
         _detailMessage.value = message
         // The list may only carry a preview when the parsed endpoint was used,
         // so fetch the full body.
