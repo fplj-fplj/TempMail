@@ -32,6 +32,14 @@ class CredentialStore(context: Context) {
     private val gson = Gson()
     private val accountListType = object : TypeToken<List<Account>>() {}.type
 
+    // Guards every read-modify-write sequence on the accounts list. Without this,
+    // concurrent upserts from the polling coroutine and the UI (or two polls
+    // overlapping) can interleave as: A reads stale list -> B reads stale list
+    // -> A writes [old + a] -> B writes [old + b], silently dropping 'a'.
+    // SharedPreferences only guarantees atomicity of a single apply/commit, not
+    // of a get-then-put pair.
+    private val lock = Any()
+
     // ---- site / admin passwords -------------------------------------------
 
     // Sent as `x-custom-auth` on every request except `/open_api/*`.
@@ -53,47 +61,50 @@ class CredentialStore(context: Context) {
     // The admin password is a single value rather than per-account because the
     // admin console is a property of the deployment, not of a mailbox.
     var accounts: List<Account>
-        get() {
+        get() = synchronized(lock) {
             val json = prefs.getString(KEY_ACCOUNTS, null) ?: return emptyList()
-            return runCatching { gson.fromJson<List<Account>>(json, accountListType) }
+            runCatching { gson.fromJson<List<Account>>(json, accountListType) }
                 .getOrNull()
                 .orEmpty()
                 .filter { it.address.isNotBlank() && it.jwt.isNotBlank() }
         }
-        set(value) = prefs.edit { putString(KEY_ACCOUNTS, gson.toJson(value)) }
+        set(value) = synchronized(lock) {
+            prefs.edit { putString(KEY_ACCOUNTS, gson.toJson(value)) }
+        }
 
     // Identity key of the mailbox currently selected, or "" when none.
     var activeAccountKey: String
-        get() = prefs.getString(KEY_ACTIVE_ACCOUNT, "").orEmpty()
-        set(value) = prefs.edit { putString(KEY_ACTIVE_ACCOUNT, value) }
+        get() = synchronized(lock) { prefs.getString(KEY_ACTIVE_ACCOUNT, "").orEmpty() }
+        set(value) = synchronized(lock) { prefs.edit { putString(KEY_ACTIVE_ACCOUNT, value) } }
 
     // Inserts or replaces a mailbox, keyed by Account.identityKey, so
     // re-importing the same address on the same deployment updates the existing
     // record instead of creating a duplicate.
-    fun upsertAccount(account: Account) {
+    fun upsertAccount(account: Account) = synchronized(lock) {
         val current = accounts.toMutableList()
         val index = current.indexOfFirst { it.identityKey == account.identityKey }
         if (index >= 0) current[index] = account else current.add(account)
         accounts = current
     }
 
-    fun removeAccount(identityKey: String) {
+    fun removeAccount(identityKey: String) = synchronized(lock) {
         accounts = accounts.filterNot { it.identityKey == identityKey }
         if (activeAccountKey == identityKey) {
             activeAccountKey = accounts.firstOrNull()?.identityKey.orEmpty()
         }
     }
 
-    fun findAccount(identityKey: String): Account? =
+    fun findAccount(identityKey: String): Account? = synchronized(lock) {
         accounts.firstOrNull { it.identityKey == identityKey }
-
-    fun activeAccount(): Account? {
-        val key = activeAccountKey
-        if (key.isBlank()) return accounts.firstOrNull()
-        return accounts.firstOrNull { it.identityKey == key } ?: accounts.firstOrNull()
     }
 
-    fun clearCredentials() {
+    fun activeAccount(): Account? = synchronized(lock) {
+        val key = activeAccountKey
+        if (key.isBlank()) return accounts.firstOrNull()
+        accounts.firstOrNull { it.identityKey == key } ?: accounts.firstOrNull()
+    }
+
+    fun clearCredentials() = synchronized(lock) {
         prefs.edit {
             remove(KEY_SITE_PASSWORD)
             remove(KEY_ADMIN_PASSWORD)
