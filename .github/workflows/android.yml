@@ -125,7 +125,7 @@ jobs:
           name: release-keystore
           path: keystore/tempmail-release.keystore
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
       - name: Build release and debug APKs
         env:
@@ -163,14 +163,14 @@ jobs:
         with:
           name: TempMail-release-apk
           path: dist/*-release.apk
-          retention-days: 90
+          retention-days: 7
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: TempMail-debug-apk
           path: dist/*-debug.apk
-          retention-days: 30
+          retention-days: 7
 
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
