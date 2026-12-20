@@ -15,16 +15,16 @@ API 地址在应用内填写，**不写死任何服务器**。
 | 项 | 状态 |
 |---|---|
 | CI 编译（`assembleRelease` / `assembleDebug`） | **通过** |
-| 单元测试（90 个，纯 JVM） | **通过** |
-| Release APK 签名 | **已签名并由 `apksigner` 验证** |
+| 单元测试（103 个，纯 JVM） | **通过** |
+| Release APK 签名 | 使用 GitHub Actions Secrets 中的签名密钥 |
 | 真机连通性 / 实际收发 | **未验证** —— 见下方「已知限制」 |
 
-仓库：<https://github.com/fplj-fplj/TempMail>（私有）。
+仓库：<https://github.com/fplj-fplj/TempMail>。
 在 **Actions → Build APK** 的最近一次成功运行里下载 `TempMail-release-apk` 即可安装。
 
 > README 里凡是标为「已核实」的接口行为，都来自阅读上游 Worker 源码（worker `v1.11.1`/`main`），
-> 而不是猜测。但**这台开发机没有 JDK 与 Android SDK**，本机无法编译、安装或运行该应用，
-> 因此「能编译」是 CI 证明的，「能连上你的部署」尚未被任何人验证过。
+> 而不是猜测。本机已安装 JDK 与 Android SDK，测试和 APK 构建可以本地执行。
+> 「能连上你的部署」尚未在真机上验证。
 
 ---
 
@@ -105,10 +105,10 @@ git tag v1.0.0 && git push origin v1.0.0
 `.github/workflows/android.yml` 按顺序执行，任一步失败即停止：
 
 1. `node .tools/check-structure.js` —— 结构自检（**不阻塞构建**，`continue-on-error`）
-2. `./gradlew test` —— 90 个纯 JVM 单测
-3. 生成或复用签名密钥库，并提交回仓库
+2. `./gradlew test` —— 103 个纯 JVM 单测
+3. 从 GitHub Actions Secrets 解码签名密钥库并校验别名和口令
 4. `./gradlew assembleRelease assembleDebug`
-5. `apksigner verify --print-certs` —— 确认 release APK 真的签过名
+5. `apksigner verify --print-certs` —— 确认有签名密钥时 release APK 已签名
 6. 上传两个 APK 产物；若是 tag 则创建 Release
 
 ### 安装
@@ -126,7 +126,7 @@ git tag v1.0.0 && git push origin v1.0.0
 git init -b main
 git add .
 git commit -m "feat: TempMail android client"
-gh repo create TempMail --private --source=. --remote=origin --push
+gh repo create TempMail --public --source=. --remote=origin --push
 ```
 
 > 若默认分支不是 `main`，把 `.github/workflows/android.yml` 的 `on.push.branches` 改成对应名字，
@@ -146,7 +146,7 @@ gh repo create TempMail --private --source=. --remote=origin --push
 # 单元测试（纯 JVM，不需要设备）
 ./gradlew test
 
-# 构建（没有密钥库时 release 会跳过签名，不会报错）
+# 构建（没有本地签名配置时 release 会生成未签名 APK）
 ./gradlew assembleDebug
 ./gradlew assembleRelease
 ```
@@ -194,8 +194,8 @@ node .tools/check-structure.js
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `KEYSTORE_FILE` | `keystore/tempmail-release.keystore` | 签名密钥库路径 |
-| `KEYSTORE_PASSWORD: [REDACTED]` | 密钥库口令 |
-| `KEY_ALIAS` | `tempmail` | 别名 |
+| `KEYSTORE_PASSWORD` | 空 | 密钥库口令 |
+| `KEY_ALIAS` | 空 | 别名 |
 | `KEY_PASSWORD` | 同 `KEYSTORE_PASSWORD` | 私钥口令 |
 | `DEFAULT_API_BASE_URL` | 空 | 预填设置页的 API 地址，省去首次手输 |
 | `VERSION_CODE` / `VERSION_NAME` | `1` / `1.0.0` | 版本号 |
@@ -220,7 +220,7 @@ node .tools/check-structure.js
 
 ## 验收清单
 
-已被 CI 证明的部分：**编译通过、90 个单测通过、release APK 已签名并通过 `apksigner` 校验**。
+已被 CI 证明的部分：**编译通过、103 个单测通过、release APK 已签名并通过 `apksigner` 校验**。
 下面这些**都还没有人跑过** —— 需要你在真机上逐条验证：
 
 - [ ] 从 Actions 下载 `TempMail-release-apk`，能正常安装到手机
@@ -248,15 +248,11 @@ node .tools/check-structure.js
 
 ## 签名说明
 
-密钥库已经在仓库里：`keystore/tempmail-release.keystore`（由 CI 首次运行生成并提交回仓库，commit `8af35df`）。
+发布密钥库存放在 GitHub 仓库设置的 Actions Secrets 中，文件与口令不会进入 Git 历史或构建产物。
 
-- 别名 `tempmail`，签名口令已迁移到私密配置`（store 与 key 相同），RSA 2048，有效期 30 年。
-- 生成步骤是幂等的：文件不存在才生成，存在时只做 `keytool -list` 校验后跳过，**绝不重新生成**，
-  因此每次构建签名一致，可以覆盖安装升级。
-- 若仓库开启了分支保护导致回写失败，workflow 只给警告不会失败，同时把密钥库作为
-  `release-keystore` artifact 上传 —— 下载后手工提交到 `keystore/tempmail-release.keystore` 即可保持签名稳定。
-- 仓库是私有的，口令等同仓库本身的安全级别。**若将来要公开此仓库，请先换掉这个密钥库。**
-  换成自己的密钥库就替换该文件并同步修改 workflow 里的 `env`；但**换密钥库等于换签名，已安装的版本必须先卸载**。
+Actions workflow 使用 `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS` 和 `RELEASE_KEY_PASSWORD`。CI 将 Base64 密钥库解码到 Git 忽略的本地构建路径，随后用 `keytool` 校验别名和口令，再构建并校验 APK 签名。
+
+签名密钥已改用强口令加密，原始 keystore 文件已从 Git 历史清理。保留了同一签名证书，因此既有安装可直接升级。Fork 的 Pull Request 不会获得 Secrets，Actions 会构建未签名 APK。
 
 ### 为什么不把 JWT 加密存储
 

@@ -7,18 +7,21 @@ plugins {
 
 /**
  * Release signing is driven entirely by environment variables so that:
- *   - CI can sign with the repository keystore (see .github/workflows/android.yml)
+ *   - CI can sign with the keystore supplied through GitHub Actions secrets
  *   - a fresh clone with no environment variables still configures and builds,
  *     just without a signing config on the release variant
  * No credentials are ever hard-coded here.
  */
 val keystoreFilePath: String = System.getenv("KEYSTORE_FILE") ?: "keystore/tempmail-release.keystore"
-val keystorePassword: String = System.getenv(\"KEYSTORE_PASSWORD\").orEmpty()
-val keystoreAlias: String = System.getenv("KEY_ALIAS") ?: "tempmail"
+val keystorePassword: String = System.getenv("KEYSTORE_PASSWORD").orEmpty()
+val keystoreAlias: String = System.getenv("KEY_ALIAS").orEmpty()
 val keystoreKeyPassword: String = System.getenv("KEY_PASSWORD") ?: keystorePassword
 
 val releaseKeystore = rootProject.file(keystoreFilePath)
-val hasReleaseKeystore = releaseKeystore.exists()
+val hasReleaseKeystore = releaseKeystore.exists() &&
+    keystorePassword.isNotBlank() &&
+    keystoreAlias.isNotBlank() &&
+    keystoreKeyPassword.isNotBlank()
 
 /** Optional pre-filled API base URL. Empty means "ask the user in Settings". */
 val defaultApiBaseUrl: String = System.getenv("DEFAULT_API_BASE_URL") ?: ""

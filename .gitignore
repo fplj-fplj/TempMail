@@ -30,13 +30,9 @@ local.properties
 captures/
 .navigation/
 
-# Keystore files -- the release keystore IS intentionally tracked here
-# (see README "签名" section) because CI generates it on first run and the
-# same key must be reused for in-place upgrades. Only custom local keystores
-# are ignored.
+# Keystore files stay local. CI receives its release keystore through GitHub Secrets.
+*.keystore
 *.jks
-!keystore/tempmail-release.keystore
-keystore/*.keystore.bak
 
 # OS
 .DS_Store

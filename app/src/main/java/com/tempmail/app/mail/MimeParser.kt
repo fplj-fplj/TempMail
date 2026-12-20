@@ -29,7 +29,7 @@ object MimeParser {
 
     /** Parses a raw mail row into the UI model. Never throws. */
     fun parse(row: MailRow): Message = runCatching { parseInternal(row) }
-        .getOrElse { error ->
+        .getOrElse { _ ->
             // Last resort: show whatever the server gave us, in text form.
             Message(
                 id = row.id,
@@ -298,14 +298,12 @@ object MimeParser {
 
     private class MimeReader(private val source: String) {
 
-        fun parseMessage(): MimePart = parsePart(source, topLevel = true)
+        fun parseMessage(): MimePart = parsePart(source)
 
         /**
          * Splits headers from body, then recurses into multipart children.
-         * `topLevel` suppresses the leading-blank-line tolerance, which must not
-         * apply when splitting a nested part.
          */
-        private fun parsePart(text: String, topLevel: Boolean): MimePart {
+        private fun parsePart(text: String): MimePart {
             val separator = findHeaderSeparator(text)
             if (separator < 0) {
                 // No headers at all: treat the whole thing as an opaque body.
@@ -338,7 +336,7 @@ object MimeParser {
 
             if (mimeType.startsWith("multipart/") && part.boundary != null) {
                 part.children = splitByBoundary(body, part.boundary)
-                    .map { parsePart(it, topLevel = false) }
+                    .map(::parsePart)
             }
             return part
         }

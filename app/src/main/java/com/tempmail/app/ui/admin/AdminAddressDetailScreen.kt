@@ -62,7 +62,6 @@ fun AdminAddressDetailScreen(
     address: AdminAddress,
     onOpenMail: (Message) -> Unit,
 ) {
-    val context = LocalContext.current
     val rows by viewModel.adminMailRows.collectAsState()
     val total by viewModel.adminMailTotal.collectAsState()
     val loading by viewModel.adminMailLoading.collectAsState()
@@ -241,7 +240,7 @@ fun AdminMailRow(
 
             if (!message.code.isNullOrBlank()) {
                 Row(modifier = Modifier.padding(top = 6.dp)) {
-                    CodeChip(code = message.code!!) { code ->
+                    CodeChip(code = message.code) { code ->
                         copyToClipboard(context, "验证码", code)
                         onCopied("验证码 $code 已复制")
                     }

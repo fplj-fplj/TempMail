@@ -434,7 +434,7 @@ private fun MessageRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CodeChip(code = message.code!!, onClick = onCopyCode)
+                    CodeChip(code = message.code, onClick = onCopyCode)
                     if (message.attachments.isNotEmpty()) {
                         Text(
                             text = "${message.attachments.size} 个附件",

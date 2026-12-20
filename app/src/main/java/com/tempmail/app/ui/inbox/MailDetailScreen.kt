@@ -121,7 +121,7 @@ fun MailDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CodeChip(code = shown.code!!) { code ->
+                    CodeChip(code = shown.code) { code ->
                         copyToClipboard(context, "验证码", code)
                         viewModel.showToast("验证码 $code 已复制")
                     }
