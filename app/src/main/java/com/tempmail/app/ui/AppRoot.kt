@@ -1,5 +1,6 @@
 package com.tempmail.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -104,7 +105,13 @@ fun AppRoot() {
     }
 
     val tab = tabs.firstOrNull { it.name == selectedTabName } ?: AppTab.INBOX
-    val currentOverlay = overlay
+    val detail by viewModel.detailMessage.collectAsState()
+    val currentOverlay = detail?.let { Overlay.Mail(it) } ?: overlay
+    val goBack: () -> Unit = {
+        if (detail != null) viewModel.closeMessage() else overlay = null
+    }
+    BackHandler(enabled = currentOverlay != null, onBack = goBack)
+    var sectionName by rememberSaveable { mutableStateOf(AdminSection.DASHBOARD.name) }
     val showAdminTab = adminSignedIn || app.credentials.hasAdminPassword
 
     Scaffold(
@@ -122,7 +129,7 @@ fun AppRoot() {
                 },
                 navigationIcon = {
                     if (currentOverlay != null) {
-                        IconButton(onClick = { overlay = null }) {
+                        IconButton(onClick = goBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
                     }
@@ -162,7 +169,7 @@ fun AppRoot() {
                 is Overlay.AdminAddressDetail -> AdminAddressDetailScreen(
                     viewModel = viewModel,
                     address = current.address,
-                    onOpenMail = { overlay = Overlay.Mail(it) },
+                    onOpenMail = viewModel::openMessage,
                 )
 
                 is Overlay.AdminUserDetail -> AdminUserDetailScreen(
@@ -173,7 +180,7 @@ fun AppRoot() {
                 null -> when (tab) {
                     AppTab.INBOX -> InboxScreen(
                         viewModel = viewModel,
-                        onOpenMessage = { overlay = Overlay.Mail(it) },
+                        onOpenMessage = viewModel::openMessage,
                         onGoToSettings = { selectedTabName = AppTab.SETTINGS.name },
                         onGoToMailboxes = { selectedTabName = AppTab.MAILBOXES.name },
                     )
@@ -185,6 +192,8 @@ fun AppRoot() {
 
                     AppTab.ADMIN -> AdminArea(
                         viewModel = viewModel,
+                        sectionName = sectionName,
+                        onSectionChange = { sectionName = it },
                         onOpenAddress = { overlay = Overlay.AdminAddressDetail(it) },
                         onOpenUser = { overlay = Overlay.AdminUserDetail(it) },
                     )
@@ -203,6 +212,8 @@ fun AppRoot() {
 @Composable
 private fun AdminArea(
     viewModel: AppViewModel,
+    sectionName: String,
+    onSectionChange: (String) -> Unit,
     onOpenAddress: (AdminAddress) -> Unit,
     onOpenUser: (AdminUser) -> Unit,
 ) {
@@ -213,7 +224,6 @@ private fun AdminArea(
         return
     }
 
-    var sectionName by rememberSaveable { mutableStateOf(AdminSection.DASHBOARD.name) }
     val section = adminSections.firstOrNull { it.name == sectionName } ?: AdminSection.DASHBOARD
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -221,7 +231,7 @@ private fun AdminArea(
             adminSections.forEach { entry ->
                 Tab(
                     selected = entry == section,
-                    onClick = { sectionName = entry.name },
+                    onClick = { onSectionChange(entry.name) },
                     text = { Text(entry.label) },
                 )
             }

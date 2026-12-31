@@ -32,7 +32,7 @@ class TempMailApi(private val client: ApiClient) {
      * Probes a deployment. This is the only endpoint that works before the user
      * has any mailbox, so it doubles as the "test connection" check.
      */
-    fun fetchOpenSettings(baseUrl: String, sitePassword: String): OpenSettings? =
+    suspend fun fetchOpenSettings(baseUrl: String, sitePassword: String): OpenSettings? =
         client.get(
             baseUrl = baseUrl,
             path = "/open_api/settings",
@@ -46,7 +46,7 @@ class TempMailApi(private val client: ApiClient) {
      * cleaner signal than inferring it from a 401 on the settings probe.
      * Returns false when the endpoint does not exist on older deployments.
      */
-    fun verifySitePassword(baseUrl: String, plainPassword: String): Boolean {
+    suspend fun verifySitePassword(baseUrl: String, plainPassword: String): Boolean {
         val response = client.post(
             baseUrl = baseUrl,
             path = "/open_api/site_login",
@@ -58,7 +58,7 @@ class TempMailApi(private val client: ApiClient) {
         return response?.success == true
     }
 
-    fun verifyAdminPassword(baseUrl: String, plainPassword: String): Boolean {
+    suspend fun verifyAdminPassword(baseUrl: String, plainPassword: String): Boolean {
         val response = client.post(
             baseUrl = baseUrl,
             path = "/open_api/admin_login",
@@ -75,7 +75,7 @@ class TempMailApi(private val client: ApiClient) {
      * The response is discarded on purpose: a success means the credential is
      * cryptographically valid for this deployment.
      */
-    fun verifyCredential(baseUrl: String, jwt: String, sitePassword: String): Boolean {
+    suspend fun verifyCredential(baseUrl: String, jwt: String, sitePassword: String): Boolean {
         val response = client.post(
             baseUrl = baseUrl,
             path = "/open_api/credential_login",
@@ -99,7 +99,7 @@ class TempMailApi(private val client: ApiClient) {
      * the returned `address` is always the authority — never assume the name
      * that was requested.
      */
-    fun createAddress(
+    suspend fun createAddress(
         baseUrl: String,
         sitePassword: String,
         name: String? = null,
@@ -141,7 +141,7 @@ class TempMailApi(private val client: ApiClient) {
      * address was deleted server-side). The JWT itself carries no `exp` claim,
      * so it does not expire on its own.
      */
-    fun fetchAddressSettings(baseUrl: String, jwt: String, sitePassword: String): UserAddressSettings? =
+    suspend fun fetchAddressSettings(baseUrl: String, jwt: String, sitePassword: String): UserAddressSettings? =
         client.get(
             baseUrl = baseUrl,
             path = "/api/settings",
@@ -151,7 +151,7 @@ class TempMailApi(private val client: ApiClient) {
         )
 
     /** Logs in with an address password. Password is SHA-256 hashed client-side. */
-    fun addressLogin(
+    suspend fun addressLogin(
         baseUrl: String,
         sitePassword: String,
         email: String,
@@ -178,7 +178,7 @@ class TempMailApi(private val client: ApiClient) {
         )
     }
 
-    fun deleteAddress(baseUrl: String, jwt: String, sitePassword: String): Boolean =
+    suspend fun deleteAddress(baseUrl: String, jwt: String, sitePassword: String): Boolean =
         client.delete(
             baseUrl = baseUrl,
             path = "/api/delete_address",
@@ -197,7 +197,7 @@ class TempMailApi(private val client: ApiClient) {
      * That fallback matters because the parsed endpoints were added long after
      * the original release, and self-hosted deployments lag.
      */
-    fun listParsedMails(
+    suspend fun listParsedMails(
         baseUrl: String,
         jwt: String,
         sitePassword: String,
@@ -213,14 +213,14 @@ class TempMailApi(private val client: ApiClient) {
                 type = MailPage::class.java,
                 stage = ApiStage.USER_MAIL,
                 auth = ApiClient.Auth(sitePassword = sitePassword, mailboxJwt = jwt),
-            )
+            )?.takeIf { it.results != null }
         } catch (e: ApiException) {
             if (e.isNotImplemented) null else throw e
         }
     }
 
     /** Raw MIME listing (`/api/mails`) — the universally available path. */
-    fun listRawMails(
+    suspend fun listRawMails(
         baseUrl: String,
         jwt: String,
         sitePassword: String,
@@ -235,11 +235,13 @@ class TempMailApi(private val client: ApiClient) {
             type = MailPage::class.java,
             stage = ApiStage.USER_MAIL,
             auth = ApiClient.Auth(sitePassword = sitePassword, mailboxJwt = jwt),
-        ) ?: MailPage()
+        )?.takeIf { it.results != null } ?: throw ApiException(
+            502, "服务器未返回邮件列表", ApiStage.USER_MAIL, "/api/mails",
+        )
     }
 
     /** Single raw mail. Returns null when it no longer exists (HTTP 200 + `null`). */
-    fun getRawMail(baseUrl: String, jwt: String, sitePassword: String, mailId: Long): MailRow? =
+    suspend fun getRawMail(baseUrl: String, jwt: String, sitePassword: String, mailId: Long): MailRow? =
         client.get(
             baseUrl = baseUrl,
             path = "/api/mail/$mailId",
@@ -248,7 +250,7 @@ class TempMailApi(private val client: ApiClient) {
             auth = ApiClient.Auth(sitePassword = sitePassword, mailboxJwt = jwt),
         )
 
-    fun deleteMail(baseUrl: String, jwt: String, sitePassword: String, mailId: Long): Boolean =
+    suspend fun deleteMail(baseUrl: String, jwt: String, sitePassword: String, mailId: Long): Boolean =
         client.delete(
             baseUrl = baseUrl,
             path = "/api/mails/$mailId",

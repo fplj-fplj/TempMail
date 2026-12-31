@@ -14,7 +14,13 @@ import com.tempmail.app.data.remote.SortDirection
 import com.tempmail.app.data.repo.AdminRepository
 import com.tempmail.app.data.remote.ApiException
 import com.tempmail.app.data.repo.MailboxRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +42,18 @@ class AppViewModel(
     private val admin: AdminRepository,
     private val prefs: AppPrefs,
 ) : ViewModel() {
+
+    private fun requestScope() = CoroutineScope(
+        viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]),
+    )
+
+    private val mailboxScope = requestScope()
+    private val adminScope = requestScope()
+
+    private fun cancelRequests() {
+        mailboxScope.coroutineContext.cancelChildren()
+        adminScope.coroutineContext.cancelChildren()
+    }
 
     // ---- mailbox state (proxied from the repository) ----------------------
 
@@ -128,7 +146,7 @@ class AppViewModel(
     fun startPolling() {
         restartPolling()
         if (activeAccount.value != null) {
-            viewModelScope.launch { mailbox.sync(full = false) }
+            mailboxScope.launch { mailbox.sync(full = false) }
         }
     }
 
@@ -144,7 +162,7 @@ class AppViewModel(
         val account = activeAccount.value
         if (seconds <= 0 || account == null) return
 
-        pollJob = viewModelScope.launch {
+        pollJob = mailboxScope.launch {
             var consecutiveFailures = 0
             while (isActive) {
                 // Back off exponentially on repeated failures so a dead server
@@ -168,11 +186,11 @@ class AppViewModel(
     // ---- mailbox actions --------------------------------------------------
 
     fun refresh(full: Boolean = false) {
-        viewModelScope.launch { mailbox.sync(full = full) }
+        mailboxScope.launch { mailbox.sync(full = full) }
     }
 
     fun probeServer() {
-        viewModelScope.launch {
+        mailboxScope.launch {
             val caps = mailbox.probeCapabilities()
             if (caps != null) {
                 admin.rememberAdminCheckDisabled(caps.adminPasswordCheckDisabled)
@@ -190,7 +208,7 @@ class AppViewModel(
         domain: String?,
         enableRandomSubdomain: Boolean = false,
     ) {
-        viewModelScope.launch {
+        mailboxScope.launch {
             val account = mailbox.createMailbox(name, domain, enableRandomSubdomain)
             if (account != null) {
                 mailbox.sync(full = true)
@@ -201,7 +219,7 @@ class AppViewModel(
 
     fun switchAccount(account: Account) {
         mailbox.switchAccount(account)
-        viewModelScope.launch { mailbox.sync(full = false) }
+        mailboxScope.launch { mailbox.sync(full = false) }
         restartPolling()
     }
 
@@ -211,14 +229,14 @@ class AppViewModel(
     }
 
     fun deleteAccountOnServer(account: Account) {
-        viewModelScope.launch {
+        mailboxScope.launch {
             mailbox.deleteAccountOnServer(account)
             restartPolling()
         }
     }
 
     fun importAccountByJwt(jwt: String) {
-        viewModelScope.launch {
+        mailboxScope.launch {
             val account = mailbox.importAccountByJwt(jwt)
             if (account != null) {
                 mailbox.sync(full = true)
@@ -228,7 +246,7 @@ class AppViewModel(
     }
 
     fun loginWithAddressPassword(email: String, password: String) {
-        viewModelScope.launch {
+        mailboxScope.launch {
             val account = mailbox.loginWithAddressPassword(email, password)
             if (account != null) {
                 mailbox.sync(full = true)
@@ -237,70 +255,52 @@ class AppViewModel(
         }
     }
 
+    private var detailJob: Job? = null
+
     fun openMessage(message: Message) {
-        // markRead writes to SharedPreferences synchronously. If that write
-        // fails (disk full, XML corruption, etc.) it must not prevent the
-        // detail view from opening — showing the mail is more important than
-        // persisting the read flag. The flag will be retried on next sync.
-        try {
-            mailbox.markRead(message.id)
-        } catch (_: Exception) {
-            // Swallow: the UI still shows the message; the read state may be
-            // stale until the next successful cache write.
+        closeMessage()
+        if (!message.adminOnly) {
+            // A local cache failure should never prevent the user from reading the message.
+            try {
+                mailbox.markRead(message.id)
+            } catch (_: Exception) {
+                _toast.value = "无法保存已读状态"
+            }
         }
         _detailMessage.value = message
-        // The list may only carry a preview when the parsed endpoint was used,
-        // so fetch the full body.
-        if (!message.hasHtml && message.text.isBlank()) {
-            viewModelScope.launch {
-                _detailLoading.value = true
-                val full = mailbox.loadMessageDetail(message.id)
-                if (full != null) _detailMessage.value = full
-                _detailLoading.value = false
+        if (message.hasHtml || message.text.isNotBlank()) return
+
+        _detailLoading.value = true
+        detailJob = mailboxScope.launch {
+            val full = if (message.adminOnly) {
+                admin.fullMessage(message.id)?.copy(adminOnly = true)
+            } else {
+                mailbox.loadMessageDetail(message.id)
             }
+            if (full != null) _detailMessage.value = full
+            _detailLoading.value = false
         }
     }
 
     fun closeMessage() {
+        detailJob?.cancel()
+        _detailLoading.value = false
         _detailMessage.value = null
     }
 
-    /**
-     * Opens a message from the admin mail browser.
-     *
-     * Admin lists return raw MIME, so the row already carries subject/text/html;
-     * the id is fetched again only to be sure the full body is present. The
-     * message is flagged [Message.adminOnly] so deletion routes through
-     * `/admin/mails/:id` — there is no mailbox JWT for it.
-     */
-    fun openAdminMessage(message: Message) {
-        _detailMessage.value = message.copy(adminOnly = true)
-        if (message.text.isBlank() && !message.hasHtml) {
-            viewModelScope.launch {
-                _detailLoading.value = true
-                val full = admin.fullMessage(message.id)
-                if (full != null) _detailMessage.value = full.copy(adminOnly = true)
-                _detailLoading.value = false
-            }
-        }
-    }
-
-    /** Deletes the message currently shown, choosing the right endpoint. */
     fun deleteDetailMessage(message: Message) {
-        if (message.adminOnly) {
-            adminDeleteMail(message.id)
-            _detailMessage.value = null
-        } else {
-            deleteMessage(message.id)
-        }
+        if (message.adminOnly) adminDeleteMail(message.id) else deleteMessage(message.id)
     }
 
     fun deleteMessage(messageId: Long) {
-        viewModelScope.launch {
-            val ok = mailbox.deleteMessage(messageId)
-            if (ok) {
-                _detailMessage.value = null
+        mailboxScope.launch {
+            if (mailbox.deleteMessage(messageId)) {
+                if (_detailMessage.value?.id == messageId && _detailMessage.value?.adminOnly == false) {
+                    closeMessage()
+                }
                 _toast.value = "已删除邮件"
+            } else {
+                _toast.value = mailbox.error.value ?: "删除邮件失败"
             }
         }
     }
@@ -311,22 +311,31 @@ class AppViewModel(
     fun markRead(messageId: Long) = mailbox.markRead(messageId)
 
     fun verifyActiveAccount() {
-        viewModelScope.launch {
+        mailboxScope.launch {
             if (mailbox.verifyActiveAccount()) _toast.value = "凭证有效"
         }
     }
 
     // ---- settings ---------------------------------------------------------
 
-    /** Whether an API base URL has been saved yet. */
     /** Whether an API address has been saved. Reactive, so saving updates the UI. */
     val configured: StateFlow<Boolean> = mailbox.configured
 
     fun isConfigured(): Boolean = mailbox.isConfigured
 
-    fun saveServerConfig(baseUrl: String, sitePassword: String) {
-        mailbox.updateBaseUrl(baseUrl)
+    fun saveServerConfig(baseUrl: String, sitePassword: String, adminPassword: String): Boolean {
+        val previous = mailbox.baseUrl
+        if (!mailbox.updateBaseUrl(baseUrl)) return false
+        if (previous != mailbox.baseUrl || app.credentials.adminPassword != adminPassword.trim() ||
+            mailbox.sitePassword != sitePassword.trim()
+        ) {
+            cancelRequests()
+            clearAdminSession()
+            restartPolling()
+        }
         mailbox.sitePassword = sitePassword
+        admin.setPassword(adminPassword.trim())
+        return true
     }
 
     fun setLanguage(language: String) {
@@ -335,37 +344,42 @@ class AppViewModel(
 
     fun wipeEverything() {
         stopPolling()
+        cancelRequests()
+        closeMessage()
         mailbox.wipeLocalData()
-        // Admin state lives in a separate repository and is not touched by
-        // mailbox.wipeLocalData(). Without an explicit sign-out the admin tab
-        // would keep showing stale addresses/users/statistics, and any error
-        // or notice banner from the previous session would remain visible.
-        admin.signOut()
-        // UI flows that are not owned by either repository must also be reset,
-        // otherwise the detail overlay, admin mail browser and search fields
-        // retain stale content after a wipe until the app is restarted.
-        _detailMessage.value = null
-        _adminMailRows.value = emptyList()
-        _adminMailTotal.value = null
-        _addressQuery.value = ""
-        _userQuery.value = ""
+        clearAdminSession()
         _toast.value = null
     }
 
     // ---- admin actions ----------------------------------------------------
 
     fun adminSignIn(password: String) {
-        viewModelScope.launch { admin.signIn(password) }
+        adminScope.launch { admin.signIn(password) }
     }
 
-    fun adminSignOut() = admin.signOut()
+    fun adminSignOut() {
+        adminScope.coroutineContext.cancelChildren()
+        clearAdminSession()
+    }
+
+    private fun clearAdminSession() {
+        admin.signOut()
+        _adminMailRows.value = emptyList()
+        _adminMailTotal.value = null
+        _adminMailLoading.value = false
+        _adminMailFilter.value = ""
+        _showUnknownMail.value = false
+        _boundAddresses.value = emptyList()
+        _addressQuery.value = ""
+        _userQuery.value = ""
+    }
 
     fun loadStatistics() {
-        viewModelScope.launch { admin.loadStatistics() }
+        adminScope.launch { admin.loadStatistics() }
     }
 
     fun loadAddresses(append: Boolean = false) {
-        viewModelScope.launch {
+        adminScope.launch {
             admin.loadAddresses(
                 query = _addressQuery.value,
                 sortBy = _addressSort.value,
@@ -399,7 +413,7 @@ class AppViewModel(
     }
 
     fun adminCreateAddress(name: String, domain: String?, enableRandomSubdomain: Boolean) {
-        viewModelScope.launch { admin.createAddress(name, domain, enableRandomSubdomain) }
+        adminScope.launch { admin.createAddress(name, domain, enableRandomSubdomain) }
     }
 
     /**
@@ -407,7 +421,7 @@ class AppViewModel(
      * mailbox, which is the point of the admin console for a deployment owner.
      */
     fun adminTakeOver(address: AdminAddress) {
-        viewModelScope.launch {
+        adminScope.launch {
             val jwt = admin.showCredential(address.id) ?: return@launch
             val name = address.name.orEmpty()
             val account = mailbox.importAccountByJwt(jwt)
@@ -420,19 +434,19 @@ class AppViewModel(
     }
 
     fun adminClearInbox(address: AdminAddress) {
-        viewModelScope.launch { admin.clearInbox(address) }
+        adminScope.launch { admin.clearInbox(address) }
     }
 
     fun adminClearSent(address: AdminAddress) {
-        viewModelScope.launch { admin.clearSentItems(address) }
+        adminScope.launch { admin.clearSentItems(address) }
     }
 
     fun adminDeleteAddress(address: AdminAddress) {
-        viewModelScope.launch { admin.deleteAddress(address) }
+        adminScope.launch { admin.deleteAddress(address) }
     }
 
     fun adminResetAddressPassword(addressId: Long, newPassword: String) {
-        viewModelScope.launch { admin.resetAddressPassword(addressId, newPassword) }
+        adminScope.launch { admin.resetAddressPassword(addressId, newPassword) }
     }
 
     // ---- admin mail browser ----------------------------------------------
@@ -452,8 +466,16 @@ class AppViewModel(
      * `/admin/mails` returns raw MIME only, so every row goes through the local
      * MIME parser — the same code path used for the fallback on the user side.
      */
+    private var adminMailJob: Job? = null
+
     fun loadAdminMails(append: Boolean = false) {
-        viewModelScope.launch {
+        if (append && _adminMailLoading.value) return
+        adminMailJob?.cancel()
+        if (!append) {
+            _adminMailRows.value = emptyList()
+            _adminMailTotal.value = null
+        }
+        adminMailJob = adminScope.launch {
             try {
                 _adminMailLoading.value = true
                 val offset = if (append) _adminMailRows.value.size else 0
@@ -463,7 +485,9 @@ class AppViewModel(
                 } else {
                     admin.listMails(offset = offset, address = filter)
                 }
-                val parsed = page.rows.map { com.tempmail.app.mail.MimeParser.parse(it) }
+                val parsed = withContext(Dispatchers.Default) {
+                    page.rows.map { com.tempmail.app.mail.MimeParser.parse(it).copy(adminOnly = true) }
+                }
                 _adminMailRows.value = if (append) {
                     val seen = _adminMailRows.value.mapTo(HashSet()) { it.id }
                     _adminMailRows.value + parsed.filterNot { seen.contains(it.id) }
@@ -475,29 +499,35 @@ class AppViewModel(
                     _adminMailTotal.value = if (reported > 0) reported else parsed.size
                 }
             } catch (e: Exception) {
+                ensureActive()
                 _toast.value = ApiException.describeForUser(e)
             } finally {
-                _adminMailLoading.value = false
+                if (isActive) _adminMailLoading.value = false
             }
         }
     }
 
     fun adminDeleteMail(mailId: Long) {
-        viewModelScope.launch {
-            try {
-                admin.deleteMail(mailId)
-                _adminMailRows.value = _adminMailRows.value.filterNot { it.id == mailId }
-                _toast.value = "已删除邮件"
-            } catch (e: Exception) {
-                _toast.value = ApiException.describeForUser(e)
+        adminScope.launch {
+            if (!admin.deleteMail(mailId)) {
+                _toast.value = admin.error.value ?: "服务器未确认删除邮件"
+                return@launch
             }
+            if (_adminMailRows.value.any { it.id == mailId }) {
+                _adminMailRows.value = _adminMailRows.value.filterNot { it.id == mailId }
+                _adminMailTotal.value = _adminMailTotal.value?.let { (it - 1).coerceAtLeast(0) }
+            }
+            if (_detailMessage.value?.id == mailId && _detailMessage.value?.adminOnly == true) {
+                closeMessage()
+            }
+            _toast.value = "已删除邮件"
         }
     }
 
     // ---- admin users ------------------------------------------------------
 
     fun loadUsers(append: Boolean = false) {
-        viewModelScope.launch { admin.loadUsers(_userQuery.value, append) }
+        adminScope.launch { admin.loadUsers(_userQuery.value, append) }
     }
 
     /** Whether more user rows remain to load; see [hasMoreAddresses] for the count quirk. */
@@ -508,31 +538,31 @@ class AppViewModel(
     }
 
     fun loadRoles() {
-        viewModelScope.launch { admin.loadRoles() }
+        adminScope.launch { admin.loadRoles() }
     }
 
     fun adminCreateUser(email: String, password: String) {
-        viewModelScope.launch {
+        adminScope.launch {
             if (admin.createUser(email, password)) loadUsers()
         }
     }
 
     fun adminDeleteUser(user: com.tempmail.app.data.model.AdminUser) {
-        viewModelScope.launch { admin.deleteUser(user) }
+        adminScope.launch { admin.deleteUser(user) }
     }
 
     fun adminResetUserPassword(userId: Long, newPassword: String) {
-        viewModelScope.launch { admin.resetUserPassword(userId, newPassword) }
+        adminScope.launch { admin.resetUserPassword(userId, newPassword) }
     }
 
     fun adminSetUserRole(user: com.tempmail.app.data.model.AdminUser, roleText: String) {
-        viewModelScope.launch {
+        adminScope.launch {
             if (admin.setUserRole(user, roleText)) loadUsers()
         }
     }
 
     fun adminLoadBoundAddresses(userId: Long) {
-        viewModelScope.launch {
+        adminScope.launch {
             _boundAddresses.value = admin.loadBoundAddresses(userId)
         }
     }

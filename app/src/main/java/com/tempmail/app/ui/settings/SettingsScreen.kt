@@ -131,9 +131,9 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            viewModel.saveServerConfig(baseUrlInput, sitePasswordInput)
-                            app.credentials.adminPassword = adminPasswordInput.trim()
-                            viewModel.probeServer()
+                            if (viewModel.saveServerConfig(baseUrlInput, sitePasswordInput, adminPasswordInput)) {
+                                viewModel.probeServer()
+                            }
                         },
                         enabled = !syncing && baseUrlInput.isNotBlank(),
                     ) {
@@ -141,9 +141,9 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            viewModel.saveServerConfig(baseUrlInput, sitePasswordInput)
-                            app.credentials.adminPassword = adminPasswordInput.trim()
-                            viewModel.showToast("已保存")
+                            if (viewModel.saveServerConfig(baseUrlInput, sitePasswordInput, adminPasswordInput)) {
+                                viewModel.showToast("已保存")
+                            }
                         },
                     ) {
                         Text("仅保存")
@@ -310,7 +310,8 @@ fun SettingsScreen(
                 baseUrlInput = ""
                 sitePasswordInput = ""
                 adminPasswordInput = ""
-                pollSeconds = PollInterval.NORMAL.seconds
+                language = app.mailboxRepository.language
+                pollSeconds = app.prefs.pollIntervalSeconds
             },
             onDismiss = { confirmWipe = false },
         )

@@ -1,5 +1,9 @@
 package com.tempmail.app.data.remote
 
+import com.tempmail.app.data.model.Account
+import com.tempmail.app.data.model.Message
+import com.tempmail.app.mail.MailSyncEngine
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -155,13 +159,62 @@ class ApiClientHttpTest {
         path: String = "/open_api/settings",
         stage: ApiStage = ApiStage.SETTINGS,
         auth: ApiClient.Auth = ApiClient.Auth(),
-    ): SettingsStub? = client().get(
-        baseUrl = baseUrl,
-        path = path,
-        type = SettingsStub::class.java,
-        stage = stage,
-        auth = auth,
-    )
+    ): SettingsStub? = runBlocking {
+        client().get(
+            baseUrl = baseUrl,
+            path = path,
+            type = SettingsStub::class.java,
+            stage = stage,
+            auth = auth,
+        )
+    }
+
+    private fun syncEngine() = MailSyncEngine(TempMailApi(client()))
+
+    private fun account() = Account("test@example.com", "test-token", baseUrl = baseUrl())
+
+    @Test
+    fun fullSyncDropsDeletedMailAndRetainsReadFlags() = runBlocking {
+        routes["/api/parsed_mails"] = StubResponse(200, """{"results":[{"id":2,"subject":"updated"}],"count":1}""")
+        val result = syncEngine().fetchAll(account(), "")
+        val messages = result.merge(listOf(Message(1), Message(2, read = true)))
+        assertEquals("updated", messages.single().subject)
+        assertTrue(messages.single().read)
+        assertEquals(2L, result.maxId)
+    }
+
+    @Test
+    fun emptyMailboxResetsAnchorAfterRawFallback() = runBlocking {
+        routes["/api/parsed_mails"] = StubResponse(404, "not implemented")
+        routes["/api/mails"] = StubResponse(200, """{"results":[],"count":0}""")
+        val result = syncEngine().fetchAll(account(), "")
+        assertTrue(result.usedRawFallback)
+        assertTrue(result.merge(listOf(Message(42))).isEmpty())
+        assertEquals(0L, result.maxId)
+    }
+
+    @Test
+    fun incrementalAndCappedSyncPreserveOlderHistory() = runBlocking {
+        routes["/api/parsed_mails"] = StubResponse(200, """{"results":[{"id":151}],"count":151}""")
+        val previous = (150L downTo 1L).map { Message(it) }
+        val engine = syncEngine()
+        val delta = engine.fetchNewMessages(account(), "", 150L)
+        assertEquals(151, delta.merge(previous).size)
+        val capped = engine.fetchAll(account(), "", pageSize = 1, maxPages = 1)
+        assertEquals(151, capped.merge(previous).size)
+    }
+
+    @Test
+    fun malformedPageCannotClearInbox() = runBlocking {
+        routes["/api/parsed_mails"] = StubResponse(200, "{}")
+        routes["/api/mails"] = StubResponse(200, "null")
+        try {
+            syncEngine().fetchAll(account(), "")
+            fail("missing results must fail sync")
+        } catch (e: ApiException) {
+            assertEquals(502, e.status)
+        }
+    }
 
     // ---- the reported scenario -------------------------------------------
 

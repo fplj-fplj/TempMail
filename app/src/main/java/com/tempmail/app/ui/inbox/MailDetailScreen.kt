@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -69,11 +70,8 @@ fun MailDetailScreen(
     message: Message,
 ) {
     val context = LocalContext.current
-    val detail by viewModel.detailMessage.collectAsState()
     val loading by viewModel.detailLoading.collectAsState()
-
-    // Prefer the fully-loaded version when it has arrived.
-    val shown = detail?.takeIf { it.id == message.id } ?: message
+    val shown = message
 
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -81,6 +79,7 @@ fun MailDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.45f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

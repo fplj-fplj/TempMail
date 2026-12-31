@@ -3,6 +3,8 @@ package com.tempmail.app.data.remote
 import com.google.gson.Gson
 import com.google.gson.JsonIOException
 import com.google.gson.JsonParseException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,6 +44,8 @@ class ApiClient(
         .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
         .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
         .callTimeout(timeoutSeconds + 5, TimeUnit.SECONDS)
+        // Redirects could forward custom site/admin headers to a different server.
+        .followRedirects(false)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -59,21 +63,18 @@ class ApiClient(
 
     // ---- public request helpers -------------------------------------------
 
-    fun <T> get(
+    suspend fun <T> get(
         baseUrl: String,
         path: String,
         type: Class<T>,
         stage: ApiStage,
         auth: Auth = Auth(),
         adminRequest: Boolean = false,
-    ): T? = parse(
-        execute(baseUrl, path, "GET", null, stage, auth, adminRequest),
-        type,
-        path,
-        stage,
-    )
+    ): T? = withContext(Dispatchers.IO) {
+        parse(execute(baseUrl, path, "GET", null, stage, auth, adminRequest), type, path, stage)
+    }
 
-    fun <T> post(
+    suspend fun <T> post(
         baseUrl: String,
         path: String,
         body: Any?,
@@ -81,26 +82,20 @@ class ApiClient(
         stage: ApiStage,
         auth: Auth = Auth(),
         adminRequest: Boolean = false,
-    ): T? = parse(
-        execute(baseUrl, path, "POST", body, stage, auth, adminRequest),
-        type,
-        path,
-        stage,
-    )
+    ): T? = withContext(Dispatchers.IO) {
+        parse(execute(baseUrl, path, "POST", body, stage, auth, adminRequest), type, path, stage)
+    }
 
-    fun <T> delete(
+    suspend fun <T> delete(
         baseUrl: String,
         path: String,
         type: Class<T>,
         stage: ApiStage,
         auth: Auth = Auth(),
         adminRequest: Boolean = false,
-    ): T? = parse(
-        execute(baseUrl, path, "DELETE", null, stage, auth, adminRequest),
-        type,
-        path,
-        stage,
-    )
+    ): T? = withContext(Dispatchers.IO) {
+        parse(execute(baseUrl, path, "DELETE", null, stage, auth, adminRequest), type, path, stage)
+    }
 
     // ---- core -------------------------------------------------------------
 
@@ -276,31 +271,16 @@ class ApiClient(
          *     resolution instead of being reported as malformed input.
          */
         fun normalizeBaseUrl(input: String): String {
-            var value = input.trim()
-            if (value.isEmpty()) return ""
-
-            // Detect any `scheme:` form, with or without slashes.
-            val hadScheme = SCHEME_REGEX.containsMatchIn(value)
-            if (!hadScheme) value = "https://$value"
-
-            value = value.trimEnd('/')
-
-            // After stripping, a scheme with no host is unusable.
-            if (value.matches(NOTHING_BUT_SCHEME)) return ""
-            return value
+            val value = input.trim().trimEnd('/')
+            if (value.isEmpty() || value.endsWith(':')) return ""
+            val candidate = if ("://" in value) value else "https://$value"
+            val url = candidate.toHttpUrlOrNull() ?: return ""
+            if (url.username.isNotEmpty() || url.password.isNotEmpty()) return ""
+            if (url.query != null || url.fragment != null) return ""
+            return url.toString().trimEnd('/')
         }
-
-        /** `http:`, `https:`, or `scheme://` with no host. */
-        private val NOTHING_BUT_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:(//)?$")
-
-        private val SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:")
 
         /** Cheap sanity check so obviously bad input is rejected locally. */
-        fun looksLikeValidBaseUrl(input: String): Boolean {
-            val normalized = normalizeBaseUrl(input)
-            if (normalized.isEmpty()) return false
-            val parsed = normalized.toHttpUrlOrNull() ?: return false
-            return parsed.host.isNotBlank()
-        }
+        fun looksLikeValidBaseUrl(input: String): Boolean = normalizeBaseUrl(input).isNotEmpty()
     }
 }

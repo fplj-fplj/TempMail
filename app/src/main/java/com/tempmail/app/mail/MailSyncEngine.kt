@@ -34,7 +34,22 @@ class MailSyncEngine(private val api: TempMailApi) {
         val totalCount: Int?,
         // True when the deployment lacked the parsed endpoint and MIME parsing was used.
         val usedRawFallback: Boolean,
-    )
+        val completeSnapshot: Boolean,
+    ) {
+        fun merge(existing: List<Message>): List<Message> {
+            if (!completeSnapshot && newMessages.isEmpty()) return existing
+            val previous = existing.associateBy { it.id }
+            val merged = if (completeSnapshot) mutableMapOf() else previous.toMutableMap()
+            for (message in newMessages) {
+                merged[message.id] = if (previous[message.id]?.read == true) {
+                    message.copy(read = true)
+                } else {
+                    message
+                }
+            }
+            return merged.values.sortedByDescending { it.id }
+        }
+    }
 
     /** One page of mail plus whether more pages exist. */
     data class Page(
@@ -52,7 +67,7 @@ class MailSyncEngine(private val api: TempMailApi) {
      * is the whole point of an id-ordered listing: with a warm anchor a poll
      * costs exactly one request.
      */
-    fun fetchNewMessages(
+    suspend fun fetchNewMessages(
         account: Account,
         sitePassword: String,
         sinceId: Long,
@@ -64,6 +79,7 @@ class MailSyncEngine(private val api: TempMailApi) {
         var totalCount: Int? = null
         var usedRawFallback = false
         var offset = 0
+        var reachedEnd = false
 
         for (pageIndex in 0 until maxPages) {
             val page = fetchPage(account, sitePassword, pageSize, offset)
@@ -71,10 +87,14 @@ class MailSyncEngine(private val api: TempMailApi) {
             // Only the first page reports a real count.
             if (pageIndex == 0) totalCount = page.totalCount
 
-            if (page.isEmpty) break
+            if (page.isEmpty) {
+                reachedEnd = true
+                break
+            }
 
             var reachedKnownMail = false
             for (row in page.rows) {
+                require(row.id > 0) { "服务器返回的邮件 ID 无效" }
                 if (row.id > maxId) maxId = row.id
                 if (row.id <= sinceId) {
                     reachedKnownMail = true
@@ -85,7 +105,10 @@ class MailSyncEngine(private val api: TempMailApi) {
 
             // Anything older than the anchor is already known; stop paging.
             if (reachedKnownMail) break
-            if (page.rows.size < pageSize) break
+            if (page.rows.size < pageSize || collected.size == totalCount) {
+                reachedEnd = true
+                break
+            }
             offset += page.rows.size
         }
 
@@ -94,6 +117,7 @@ class MailSyncEngine(private val api: TempMailApi) {
             maxId = maxId,
             totalCount = totalCount,
             usedRawFallback = usedRawFallback,
+            completeSnapshot = sinceId == 0L && reachedEnd && (totalCount ?: 0) <= collected.size,
         )
     }
 
@@ -101,7 +125,7 @@ class MailSyncEngine(private val api: TempMailApi) {
      * Fetches a single page, transparently falling back to raw MIME when the
      * server-side parsed endpoints are unavailable.
      */
-    fun fetchPage(
+    suspend fun fetchPage(
         account: Account,
         sitePassword: String,
         pageSize: Int = PAGE_SIZE,
@@ -144,7 +168,7 @@ class MailSyncEngine(private val api: TempMailApi) {
      * re-fetches by id to guarantee HTML/text are present. A `null` result means
      * the mail was deleted server-side; callers treat that as "remove from list".
      */
-    fun fetchMessage(account: Account, sitePassword: String, mailId: Long): Message? {
+    suspend fun fetchMessage(account: Account, sitePassword: String, mailId: Long): Message? {
         val row = api.getRawMail(
             baseUrl = account.baseUrl,
             jwt = account.jwt,
@@ -158,39 +182,12 @@ class MailSyncEngine(private val api: TempMailApi) {
      * Fetches every page of mail, newest first, up to [maxPages]. Used for the
      * initial load when no anchor exists yet.
      */
-    fun fetchAll(
+    suspend fun fetchAll(
         account: Account,
         sitePassword: String,
         pageSize: Int = PAGE_SIZE,
         maxPages: Int = MAX_PAGES,
-    ): SyncResult {
-        val collected = LinkedHashMap<Long, Message>()
-        var maxId = 0L
-        var totalCount: Int? = null
-        var usedRawFallback = false
-        var offset = 0
-
-        for (pageIndex in 0 until maxPages) {
-            val page = fetchPage(account, sitePassword, pageSize, offset)
-            usedRawFallback = usedRawFallback || page.usedRawFallback
-            if (pageIndex == 0) totalCount = page.totalCount
-            if (page.isEmpty) break
-
-            for (row in page.rows) {
-                if (row.id > maxId) maxId = row.id
-                collected.putIfAbsent(row.id, MimeParser.parse(row))
-            }
-            if (page.rows.size < pageSize) break
-            offset += page.rows.size
-        }
-
-        return SyncResult(
-            newMessages = collected.values.sortedByDescending { it.id },
-            maxId = maxId,
-            totalCount = totalCount,
-            usedRawFallback = usedRawFallback,
-        )
-    }
+    ): SyncResult = fetchNewMessages(account, sitePassword, 0L, pageSize, maxPages)
 
     /**
      * Retry delay for the next poll after a failure.

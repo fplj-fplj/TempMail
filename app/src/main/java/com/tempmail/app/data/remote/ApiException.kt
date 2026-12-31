@@ -123,6 +123,7 @@ class ApiException(
          * and that is exactly what happened before this helper existed.
          */
         fun describeForUser(e: Throwable): String {
+            if (e is ApiException) return e.userMessage()
             val kind = e::class.java.simpleName.ifBlank { e.javaClass.name }
             val detail = e.message?.trim().orEmpty()
             val causeKind = e.cause?.let { it::class.java.simpleName }

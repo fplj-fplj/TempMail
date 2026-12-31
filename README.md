@@ -15,16 +15,14 @@ API 地址在应用内填写，**不写死任何服务器**。
 | 项 | 状态 |
 |---|---|
 | CI 编译（`assembleRelease` / `assembleDebug`） | **通过** |
-| 单元测试（103 个，纯 JVM） | **通过** |
+| 单元测试（109 个，纯 JVM） | **通过** |
 | Release APK 签名 | 使用 GitHub Actions Secrets 中的签名密钥 |
 | 真机连通性 / 实际收发 | **未验证** —— 见下方「已知限制」 |
 
 仓库：<https://github.com/fplj-fplj/TempMail>。
 在 **Actions → Build APK** 的最近一次成功运行里下载 `TempMail-release-apk` 即可安装。
 
-> README 里凡是标为「已核实」的接口行为，都来自阅读上游 Worker 源码（worker `v1.11.1`/`main`），
-> 而不是猜测。本机已安装 JDK 与 Android SDK，测试和 APK 构建可以本地执行。
-> 「能连上你的部署」尚未在真机上验证。
+首次使用时在「设置」中填写自己的 Worker 地址，点击「保存并测试连接」，再到「邮箱」创建或导入邮箱。
 
 ---
 
@@ -105,7 +103,7 @@ git tag v1.0.0 && git push origin v1.0.0
 `.github/workflows/android.yml` 按顺序执行，任一步失败即停止：
 
 1. `node .tools/check-structure.js` —— 结构自检（**不阻塞构建**，`continue-on-error`）
-2. `./gradlew test` —— 103 个纯 JVM 单测
+2. `./gradlew test` —— 109 个纯 JVM 单测
 3. 从 GitHub Actions Secrets 解码签名密钥库并校验别名和口令
 4. `./gradlew assembleRelease assembleDebug`
 5. `apksigner verify --print-certs` —— 确认有签名密钥时 release APK 已签名
@@ -138,9 +136,7 @@ gh repo create TempMail --public --source=. --remote=origin --push
 
 需要 **JDK 17** 与 **Android SDK（compileSdk 34 + build-tools 34.0.0）**。
 
-> 本机现已装好这套工具链（JDK：`D:\android-toolchain\jdk17`，SDK：`D:\android-toolchain\sdk`），
-> 下面的命令**都已在本机实际执行通过**。此前「无法本地编译、只能靠 CI」的说明已不适用。
-> `local.properties` 指向该 SDK，已被 gitignore，不会进仓库。
+通过环境变量 ANDROID_HOME 或本地 local.properties 指定 Android SDK 位置。
 
 ```bash
 # 单元测试（纯 JVM，不需要设备）
@@ -151,15 +147,9 @@ gh repo create TempMail --public --source=. --remote=origin --push
 ./gradlew assembleRelease
 ```
 
-若 `./gradlew` 因下载不到 Gradle 发行包而失败，可直接用本机缓存的那一份：
-
-```bash
-"%USERPROFILE%\.gradle\wrapper\dists\gradle-8.7-bin\*\gradle-8.7\bin\gradle.bat" test
-```
-
 产物位置：
 
-- `app/build/outputs/apk/release/app-release.apk`
+- `app/build/outputs/apk/release/app-release.apk`（未签名时文件名为 `app-release-unsigned.apk`）
 - `app/build/outputs/apk/debug/app-debug.apk`
 
 用 Android Studio 打开仓库根目录也可以直接构建（`gradle/wrapper` 已固定 Gradle 8.7）。
@@ -220,7 +210,7 @@ node .tools/check-structure.js
 
 ## 验收清单
 
-已被 CI 证明的部分：**编译通过、103 个单测通过、release APK 已签名并通过 `apksigner` 校验**。
+已被 CI 证明的部分：**编译通过、109 个单测通过、release APK 已签名并通过 `apksigner` 校验**。
 下面这些**都还没有人跑过** —— 需要你在真机上逐条验证：
 
 - [ ] 从 Actions 下载 `TempMail-release-apk`，能正常安装到手机
@@ -248,11 +238,11 @@ node .tools/check-structure.js
 
 ## 签名说明
 
-发布密钥库存放在 GitHub 仓库设置的 Actions Secrets 中，文件与口令不会进入 Git 历史或构建产物。
+发布密钥库存放在 GitHub 仓库设置的 Actions Secrets 中，仅在签名步骤临时解码，构建结束后移除。
 
-Actions workflow 使用 `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS` 和 `RELEASE_KEY_PASSWORD`。CI 将 Base64 密钥库解码到 Git 忽略的本地构建路径，随后用 `keytool` 校验别名和口令，再构建并校验 APK 签名。
+Actions workflow 使用 `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS` 和 `RELEASE_KEY_PASSWORD`。CI 将 Base64 密钥库解码到 运行器的临时目录，随后用 `keytool` 校验别名和口令，再构建并校验 APK 签名。
 
-签名密钥已改用强口令加密，原始 keystore 文件已从 Git 历史清理。保留了同一签名证书，因此既有安装可直接升级。Fork 的 Pull Request 不会获得 Secrets，Actions 会构建未签名 APK。
+签名密钥已改用强口令加密，当前 main 分支历史已经移除原始 keystore。保留了同一签名证书，因此既有安装可直接升级。Pull Request 构建会跳过正式签名，仅上传调试包。
 
 ### 为什么不把 JWT 加密存储
 

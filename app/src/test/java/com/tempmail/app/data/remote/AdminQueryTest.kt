@@ -49,6 +49,19 @@ class AdminQueryTest {
 class BaseUrlNormalizationTest {
 
     @Test
+    fun hostWithPortAndPath() {
+        assertEquals("https://mail.example.com:8443/api", ApiClient.normalizeBaseUrl("mail.example.com:8443/api/"))
+        assertEquals("https://localhost:8787", ApiClient.normalizeBaseUrl("localhost:8787"))
+    }
+
+    @Test
+    fun rejectsAmbiguousBaseUrls() {
+        for (input in listOf("https:", "https://", "ftp://host", "host?a=b", "https://a@host", "host#section")) {
+            assertEquals(input, "", ApiClient.normalizeBaseUrl(input))
+        }
+    }
+
+    @Test
     fun `adds https when the scheme is missing`() {
         assertEquals("https://mail.example.com", ApiClient.normalizeBaseUrl("mail.example.com"))
     }

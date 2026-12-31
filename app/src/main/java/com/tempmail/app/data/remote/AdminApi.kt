@@ -39,7 +39,7 @@ class AdminApi(private val client: ApiClient) {
 
     // ---- Tier A: dashboard -------------------------------------------------
 
-    fun fetchStatistics(
+    suspend fun fetchStatistics(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -54,7 +54,7 @@ class AdminApi(private val client: ApiClient) {
 
     // ---- Tier A/B: addresses ----------------------------------------------
 
-    fun listAddresses(
+    suspend fun listAddresses(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -91,7 +91,7 @@ class AdminApi(private val client: ApiClient) {
      * `400 Required field is missing`. Length, domain and name-regex checks are
      * all skipped server-side, and `source_meta` is recorded as `admin`.
      */
-    fun createAddress(
+    suspend fun createAddress(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -121,7 +121,7 @@ class AdminApi(private val client: ApiClient) {
      * Signs a JWT for any address, enabling "take over this mailbox".
      * The response contains only `jwt`.
      */
-    fun showPassword(
+    suspend fun showPassword(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -142,7 +142,7 @@ class AdminApi(private val client: ApiClient) {
      * hex of the intended password. Returns 403 when the deployment has
      * `ENABLE_ADDRESS_PASSWORD` disabled.
      */
-    fun resetAddressPassword(
+    suspend fun resetAddressPassword(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -159,7 +159,7 @@ class AdminApi(private val client: ApiClient) {
     )?.success == true
 
     /** Empties one address's inbox. Takes the numeric address id, not the name. */
-    fun clearInbox(
+    suspend fun clearInbox(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -173,7 +173,7 @@ class AdminApi(private val client: ApiClient) {
         adminRequest = true,
     )?.success == true
 
-    fun clearSentItems(
+    suspend fun clearSentItems(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -192,7 +192,7 @@ class AdminApi(private val client: ApiClient) {
      * sender rules, auto-replies, user bindings) in a single transaction.
      * Irreversible.
      */
-    fun deleteAddress(
+    suspend fun deleteAddress(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -213,7 +213,7 @@ class AdminApi(private val client: ApiClient) {
      * Rows carry `raw` MIME (already gunzipped by the worker) and are parsed
      * locally by [com.tempmail.app.mail.MimeParser].
      */
-    fun listMails(
+    suspend fun listMails(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -239,7 +239,7 @@ class AdminApi(private val client: ApiClient) {
     }
 
     /** Mail addressed to addresses that no longer exist. */
-    fun listUnknownMails(
+    suspend fun listUnknownMails(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -256,7 +256,7 @@ class AdminApi(private val client: ApiClient) {
     ) ?: MailPage()
 
     /** Single mail by id; null when it no longer exists (HTTP 200 + `null`). */
-    fun getMail(
+    suspend fun getMail(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -270,7 +270,7 @@ class AdminApi(private val client: ApiClient) {
         adminRequest = true,
     )
 
-    fun deleteMail(
+    suspend fun deleteMail(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -286,7 +286,7 @@ class AdminApi(private val client: ApiClient) {
 
     // ---- Tier C: users ----------------------------------------------------
 
-    fun listUsers(
+    suspend fun listUsers(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -316,7 +316,7 @@ class AdminApi(private val client: ApiClient) {
      * (no client-side hashing here, unlike address passwords), and must be
      * between 1 and 100 characters.
      */
-    fun createUser(
+    suspend fun createUser(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -332,7 +332,7 @@ class AdminApi(private val client: ApiClient) {
         adminRequest = true,
     )?.success == true
 
-    fun deleteUser(
+    suspend fun deleteUser(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -347,7 +347,7 @@ class AdminApi(private val client: ApiClient) {
     )?.success == true
 
     /** Also stored verbatim, i.e. plaintext, by this endpoint. */
-    fun resetUserPassword(
+    suspend fun resetUserPassword(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -370,7 +370,7 @@ class AdminApi(private val client: ApiClient) {
      * because a generic overload taking a `java.lang.reflect.Type` cannot have
      * its type argument inferred from a return type alone.
      */
-    fun listUserRoles(
+    suspend fun listUserRoles(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -384,7 +384,7 @@ class AdminApi(private val client: ApiClient) {
     )?.toList().orEmpty()
 
     /** Assigns a role. An empty [roleText] clears the user's role instead. */
-    fun setUserRole(
+    suspend fun setUserRole(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,
@@ -407,7 +407,7 @@ class AdminApi(private val client: ApiClient) {
      * so paging must be driven by "fewer rows than requested" rather than by a
      * total.
      */
-    fun listBoundAddresses(
+    suspend fun listBoundAddresses(
         baseUrl: String,
         sitePassword: String,
         adminPassword: String,

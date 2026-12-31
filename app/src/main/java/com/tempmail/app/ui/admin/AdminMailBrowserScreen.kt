@@ -158,7 +158,7 @@ fun AdminMailBrowserScreen(viewModel: AppViewModel) {
                 items(items = rows, key = { it.id }) { message ->
                     AdminMailRow(
                         message = message,
-                        onClick = { viewModel.openAdminMessage(message) },
+                        onClick = { viewModel.openMessage(message) },
                         onDelete = { pendingDelete = message },
                         onCopied = { viewModel.showToast(it) },
                         showAddress = true,

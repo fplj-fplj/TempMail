@@ -31,6 +31,7 @@ captures/
 .navigation/
 
 # Keystore files stay local. CI receives its release keystore through GitHub Secrets.
+keystore/
 *.keystore
 *.jks
 

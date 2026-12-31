@@ -16,6 +16,10 @@ import com.tempmail.app.data.remote.ApiStage
 import com.tempmail.app.data.remote.TempMailApi
 import com.tempmail.app.mail.MailSyncEngine
 import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -100,10 +104,23 @@ class MailboxRepository(
     private val _configured = MutableStateFlow(false)
     val configured: StateFlow<Boolean> = _configured.asStateFlow()
 
-    fun updateBaseUrl(raw: String) {
+    fun updateBaseUrl(raw: String): Boolean {
         val normalized = ApiClient.normalizeBaseUrl(raw)
+        if (normalized.isEmpty()) {
+            _error.value = "请输入有效的 API 地址，例如 https://mail.example.com"
+            return false
+        }
+        if (normalized != prefs.baseUrl) {
+            _capabilities.value = null
+            prefs.cachedDomainsJson = ""
+            prefs.cachedVersion = ""
+            prefs.setAdminCheckDisabled(false)
+            prefs.setupComplete = false
+        }
         prefs.baseUrl = normalized
-        _configured.value = normalized.isNotBlank()
+        _configured.value = true
+        _error.value = null
+        return true
     }
 
     val isConfigured: Boolean get() = _configured.value
@@ -170,6 +187,7 @@ class MailboxRepository(
             _error.value = null
             capabilities
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             if (e.isAuthFailure && credentials.sitePassword.isBlank()) {
                 _error.value = "服务器要求站点密码（x-custom-auth），请在设置中填写后重试"
             } else {
@@ -177,6 +195,7 @@ class MailboxRepository(
             }
             null
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             // Keep the exception KIND in the message. `Throwable.message` is null
             // for several common failures, which previously surfaced as the
             // undiagnosable "未知错误".
@@ -274,9 +293,11 @@ class MailboxRepository(
             _notice.value = "已创建邮箱 $address"
             account
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = describeCreateFailure(e)
             null
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             null
         } finally {
@@ -335,7 +356,10 @@ class MailboxRepository(
         }
         return try {
             _syncing.value = true
-            api.verifyCredential(url, jwt, credentials.sitePassword)
+            if (!api.verifyCredential(url, jwt, credentials.sitePassword)) {
+                _error.value = "服务器未确认邮箱凭证有效"
+                return null
+            }
             val settings = api.fetchAddressSettings(url, jwt, credentials.sitePassword)
             val address = settings?.address?.trim().orEmpty()
             if (address.isEmpty()) {
@@ -352,9 +376,11 @@ class MailboxRepository(
             _notice.value = "已导入邮箱 $address"
             account
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = e.userMessage()
             null
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             null
         } finally {
@@ -389,6 +415,7 @@ class MailboxRepository(
             _notice.value = "已登录 $address"
             account
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = if (e.isAuthFailure) {
                 "邮箱或密码不正确（密码错误时会返回 401）"
             } else {
@@ -396,6 +423,7 @@ class MailboxRepository(
             }
             null
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             null
         } finally {
@@ -405,32 +433,39 @@ class MailboxRepository(
 
     private fun persistAccount(account: Account) {
         credentials.upsertAccount(account)
-        credentials.activeAccountKey = account.identityKey
         _accounts.value = credentials.accounts
-        _activeAccount.value = account
-        _messages.value = cache.readMessages(account)
-        _totalCount.value = null
+        switchAccount(account)
     }
 
-    // ---- account switching and removal -----------------------------------
+    // Invalidate outstanding responses even when switching away and back to the same address.
+    private var inboxRevision = 0L
+
+    private fun resetInbox(account: Account?) {
+        inboxRevision++
+        _syncing.value = false
+        _activeAccount.value = account
+        _messages.value = account?.let { cache.readMessages(it) }.orEmpty()
+        _totalCount.value = null
+        _lastSyncAt.value = 0L
+        _usingRawFallback.value = false
+        _error.value = null
+        _notice.value = null
+    }
 
     fun switchAccount(account: Account) {
         credentials.activeAccountKey = account.identityKey
-        _activeAccount.value = account
-        // Cache first so switching is instant; a network refresh follows.
-        _messages.value = cache.readMessages(account)
-        _totalCount.value = null
-        _error.value = null
+        resetInbox(account)
     }
+
+    private fun sitePasswordFor(account: Account): String =
+        if (ApiClient.normalizeBaseUrl(account.baseUrl) == prefs.baseUrl) credentials.sitePassword else ""
 
     /** Removes the mailbox locally only; nothing is deleted on the server. */
     fun removeAccountLocally(account: Account) {
         cache.clearAccount(account)
         credentials.removeAccount(account.identityKey)
         _accounts.value = credentials.accounts
-        val active = credentials.activeAccount()
-        _activeAccount.value = active
-        _messages.value = active?.let { cache.readMessages(it) }.orEmpty()
+        if (account.identityKey == _activeAccount.value?.identityKey) resetInbox(credentials.activeAccount())
     }
 
     /**
@@ -441,7 +476,7 @@ class MailboxRepository(
      */
     suspend fun deleteAccountOnServer(account: Account): Boolean {
         return try {
-            val ok = api.deleteAddress(account.baseUrl, account.jwt, credentials.sitePassword)
+            val ok = api.deleteAddress(account.baseUrl, account.jwt, sitePasswordFor(account))
             if (ok) {
                 removeAccountLocally(account)
                 _notice.value = "已删除邮箱 ${account.address}"
@@ -450,9 +485,11 @@ class MailboxRepository(
             }
             ok
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = e.userMessage()
             false
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             false
         }
@@ -470,62 +507,31 @@ class MailboxRepository(
     suspend fun sync(full: Boolean = false): Boolean {
         val account = _activeAccount.value ?: return false
         if (_syncing.value) return false
-
+        val revision = inboxRevision
         return try {
             _syncing.value = true
             val anchor = if (full) 0L else cache.readAnchor(account)
-            val result = if (full || anchor <= 0L) {
-                syncEngine.fetchAll(account, credentials.sitePassword)
-            } else {
-                syncEngine.fetchNewMessages(account, credentials.sitePassword, anchor)
+            val password = sitePasswordFor(account)
+            val result = withContext(Dispatchers.Default) {
+                syncEngine.fetchNewMessages(account, password, anchor)
             }
-
+            if (revision != inboxRevision) return false
+            val merged = result.merge(_messages.value)
+            if (result.completeSnapshot || result.newMessages.isNotEmpty()) {
+                cache.writeMessagesAndAnchor(account, merged, result.maxId)
+                _messages.value = merged
+            }
             _usingRawFallback.value = result.usedRawFallback
-            _totalCount.value = result.totalCount ?: _totalCount.value
-
-            // Merge by id, keeping locally-recorded read flags for mail the
-            // server re-sends (ids are stable, so this is exact).
-            //
-            // CRITICAL: always read the existing cache, even on full sync.
-            // A full reload fetches every page from the server, but the
-            // server has no concept of "read" — that state is local-only.
-            // Passing an empty list here would silently discard every
-            // user-set read flag on pull-to-refresh or first-launch,
-            // making all mail appear unread again.
-            val existing = cache.readMessages(account)
-            val byId = LinkedHashMap<Long, Message>()
-            existing.forEach { byId[it.id] = it }
-            result.newMessages.forEach { incoming ->
-                val previous = byId[incoming.id]
-                byId[incoming.id] = if (previous?.read == true) {
-                    incoming.copy(read = true)
-                } else {
-                    incoming
-                }
-            }
-            val merged = byId.values.sortedByDescending { it.id }
-            // Atomic write: messages + anchor in one SharedPreferences edit.
-            // Without this, a crash between two separate edits would leave the
-            // anchor advanced but the message list stale, silently skipping new
-            // mail on next launch.
-            val newAnchor = if (result.maxId > anchor) result.maxId else -1L
-            cache.writeMessagesAndAnchor(account, merged, newAnchor)
-
-            _messages.value = merged
+            _totalCount.value = result.totalCount ?: merged.size
             _lastSyncAt.value = System.currentTimeMillis()
             _error.value = null
             true
-        } catch (e: ApiException) {
-            _error.value = e.userMessage()
-            false
         } catch (e: Exception) {
-            // Keep the exception kind: Throwable.message is null for NPE and
-            // several other JVM failures, so collapsing to a fixed string
-            // discards the only diagnostic signal.
-            _error.value = ApiException.describeForUser(e)
+            currentCoroutineContext().ensureActive()
+            if (revision == inboxRevision) _error.value = ApiException.describeForUser(e)
             false
         } finally {
-            _syncing.value = false
+            if (revision == inboxRevision) _syncing.value = false
         }
     }
 
@@ -533,11 +539,13 @@ class MailboxRepository(
     suspend fun loadMessageDetail(mailId: Long): Message? {
         val account = _activeAccount.value ?: return null
         return try {
-            syncEngine.fetchMessage(account, credentials.sitePassword, mailId)
+            syncEngine.fetchMessage(account, sitePasswordFor(account), mailId)
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = e.userMessage()
             null
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             null
         }
@@ -560,12 +568,22 @@ class MailboxRepository(
     suspend fun deleteMessage(messageId: Long): Boolean {
         val account = _activeAccount.value ?: return false
         return try {
-            api.deleteMail(account.baseUrl, account.jwt, credentials.sitePassword, messageId)
+            val deleted = api.deleteMail(account.baseUrl, account.jwt, sitePasswordFor(account), messageId)
+            if (account != _activeAccount.value) return false
+            if (!deleted) {
+                _error.value = "服务器未确认删除邮件"
+                return false
+            }
+            inboxRevision++
+            _syncing.value = false
+            _totalCount.value = _totalCount.value?.let { (it - 1).coerceAtLeast(0) }
+            _error.value = null
             val remaining = _messages.value.filterNot { it.id == messageId }
             cache.writeMessages(account, remaining)
             _messages.value = remaining
             true
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             // 403 here means ENABLE_USER_DELETE_EMAIL is off on this deployment.
             _error.value = if (e.status == 403) {
                 "该部署未开启用户删除邮件（ENABLE_USER_DELETE_EMAIL=false）"
@@ -574,6 +592,7 @@ class MailboxRepository(
             }
             false
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             false
         }
@@ -583,8 +602,9 @@ class MailboxRepository(
     suspend fun verifyActiveAccount(): Boolean {
         val account = _activeAccount.value ?: return false
         return try {
-            api.fetchAddressSettings(account.baseUrl, account.jwt, credentials.sitePassword) != null
+            api.fetchAddressSettings(account.baseUrl, account.jwt, sitePasswordFor(account)) != null
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = if (e.isAuthFailure) {
                 "邮箱凭证已失效，请重新导入该邮箱"
             } else {
@@ -604,11 +624,8 @@ class MailboxRepository(
         credentials.activeAccountKey = ""
         prefs.clear()
         _accounts.value = emptyList()
-        _activeAccount.value = null
-        _messages.value = emptyList()
+        _configured.value = false
         _capabilities.value = null
-        _totalCount.value = null
-        _error.value = null
-        _notice.value = null
+        resetInbox(null)
     }
 }

@@ -71,7 +71,6 @@ fun AdminAddressDetailScreen(
     LaunchedEffect(address.id) {
         viewModel.setAdminMailFilter(address.displayName)
         viewModel.setShowUnknownMail(false)
-        viewModel.loadAdminMails()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

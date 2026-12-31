@@ -11,6 +11,8 @@ import com.tempmail.app.data.remote.AdminApi
 import com.tempmail.app.data.remote.ApiException
 import com.tempmail.app.data.remote.SortDirection
 import com.tempmail.app.data.remote.TempMailApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +42,7 @@ class AdminRepository(
 
     // ---- state ------------------------------------------------------------
 
-    private val _signedIn = MutableStateFlow(credentials.hasAdminPassword)
+    private val _signedIn = MutableStateFlow(credentials.hasAdminPassword || prefs.getAdminCheckDisabled())
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
 
     private val _statistics = MutableStateFlow<AdminStatistics?>(null)
@@ -96,14 +98,19 @@ class AdminRepository(
      */
     suspend fun signIn(plainPassword: String): Boolean {
         val password = plainPassword.trim()
-        if (password.isEmpty()) {
+        if (password.isEmpty() && !adminCheckDisabled) {
             _error.value = "请输入管理员密码"
             return false
         }
         return try {
             _loading.value = true
             try {
-                userApi.verifyAdminPassword(prefs.baseUrl, password)
+                if (adminCheckDisabled) {
+                    adminApi.fetchStatistics(prefs.baseUrl, credentials.sitePassword, password)
+                } else if (!userApi.verifyAdminPassword(prefs.baseUrl, password)) {
+                    _error.value = "服务器未确认管理员身份"
+                    return false
+                }
             } catch (e: ApiException) {
                 if (e.isNotImplemented) {
                     // Older deployment without /open_api/admin_login: fall back
@@ -118,6 +125,7 @@ class AdminRepository(
             _error.value = null
             true
         } catch (e: ApiException) {
+            currentCoroutineContext().ensureActive()
             _error.value = if (e.isAuthFailure) {
                 "管理员密码不正确（若服务器设置了 DISABLE_ADMIN_PASSWORD_CHECK=true，则任意密码都应可进入）"
             } else {
@@ -125,11 +133,18 @@ class AdminRepository(
             }
             false
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = ApiException.describeForUser(e)
             false
         } finally {
             _loading.value = false
         }
+    }
+
+    fun setPassword(password: String) {
+        if (password != credentials.adminPassword) signOut()
+        credentials.adminPassword = password
+        _signedIn.value = password.isNotEmpty() || adminCheckDisabled
     }
 
     fun signOut() {
@@ -140,15 +155,17 @@ class AdminRepository(
         _addressTotal.value = null
         _users.value = emptyList()
         _userTotal.value = null
+        _roles.value = emptyList()
+        _error.value = null
+        _notice.value = null
+        _loading.value = false
+        _loadingMore.value = false
     }
 
     /** Called after a successful capability probe to record the flag. */
     fun rememberAdminCheckDisabled(disabled: Boolean) {
         prefs.setAdminCheckDisabled(disabled)
-        if (disabled && !_signedIn.value) {
-            // Admin endpoints are usable without a password on this deployment.
-            _signedIn.value = true
-        }
+        _signedIn.value = disabled || credentials.hasAdminPassword
     }
 
     private fun adminPassword(): String = credentials.adminPassword
@@ -189,6 +206,7 @@ class AdminRepository(
             ) ?: return null
             com.tempmail.app.mail.MimeParser.parse(row)
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             null
         }
@@ -203,6 +221,7 @@ class AdminRepository(
                 mailId,
             )
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             false
         }
@@ -236,6 +255,7 @@ class AdminRepository(
             _error.value = null
             true
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             false
         } finally {
@@ -295,6 +315,7 @@ class AdminRepository(
             _error.value = null
             true
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             false
         } finally {
@@ -327,6 +348,7 @@ class AdminRepository(
             loadAddresses()
             _addresses.value.firstOrNull { it.name == created.address }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             null
         } finally {
@@ -354,6 +376,7 @@ class AdminRepository(
                 jwt
             }
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             null
         }
@@ -417,6 +440,7 @@ class AdminRepository(
             }
             ok
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             false
         } finally {
@@ -457,6 +481,7 @@ class AdminRepository(
             _error.value = null
             true
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             false
         } finally {
@@ -479,6 +504,7 @@ class AdminRepository(
             )
             true
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             false
         }
@@ -553,6 +579,7 @@ class AdminRepository(
             _error.value = null
             rows
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             _error.value = handle(e)
             emptyList()
         } finally {

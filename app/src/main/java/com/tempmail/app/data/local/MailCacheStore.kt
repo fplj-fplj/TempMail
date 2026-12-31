@@ -67,7 +67,7 @@ class MailCacheStore(context: Context) {
         val trimmed = messages.sortedByDescending { it.id }.take(MAX_CACHED)
         prefs.edit {
             putString(cacheKey(account), gson.toJson(trimmed))
-            if (maxId > 0L) putLong(anchorKey(account), maxId)
+            putLong(anchorKey(account), maxId)
         }
     }
 
