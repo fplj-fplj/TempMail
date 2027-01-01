@@ -96,6 +96,8 @@ jobs:
           ./gradlew assembleRelease assembleDebug --stacktrace --no-daemon
 
       - name: Collect APKs and verify release signature
+        env:
+          RELEASE_CERT_SHA256: '07d8b3caab10f16b75bd3cb41de740eb7a8aaa7926ebb27bf585d0e826081901'
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -104,7 +106,8 @@ jobs:
           if [[ "$SIGN_RELEASE" == true ]]; then
             apk=app/build/outputs/apk/release/app-release.apk
             apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-            "$apksigner" verify --verbose --print-certs "$apk"
+            "$apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signature.txt"
+            grep -Fx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT_SHA256" "$RUNNER_TEMP/signature.txt"
             cp "$apk" "dist/$name-release.apk"
           fi
 

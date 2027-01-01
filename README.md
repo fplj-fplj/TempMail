@@ -113,7 +113,7 @@ git tag v1.0.0 && git push origin v1.0.0
 
 把 APK 传到手机安装即可。首次安装需在系统设置里允许「安装未知来源应用」。
 
-- `TempMail-*-release.apk` —— 正式版，包名 `com.tempmail.app`，签名稳定，可覆盖升级。
+- `TempMail-*-release.apk` —— 正式版，包名 `com.tempmail.app`。首次从私有版切换到公开版时，请先备份邮箱凭证，再卸载旧版并安装新版。
 - `TempMail-*-debug.apk` —— 调试版，包名 `com.tempmail.app.debug`，可与正式版共存。
 
 ### 关于从零重建仓库
@@ -240,9 +240,11 @@ node .tools/check-structure.js
 
 发布密钥库存放在 GitHub 仓库设置的 Actions Secrets 中，仅在签名步骤临时解码，构建结束后移除。
 
-Actions workflow 使用 `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS` 和 `RELEASE_KEY_PASSWORD`。CI 将 Base64 密钥库解码到 运行器的临时目录，随后用 `keytool` 校验别名和口令，再构建并校验 APK 签名。
+Actions workflow 使用 `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS` 和 `RELEASE_KEY_PASSWORD`。CI 将 Base64 密钥库解码到运行器的临时目录，随后用 `keytool` 校验别名和口令，再构建并校验 APK 签名。
 
-签名密钥已改用强口令加密，当前 main 分支历史已经移除原始 keystore。保留了同一签名证书，因此既有安装可直接升级。Pull Request 构建会跳过正式签名，仅上传调试包。
+公开版启用新的签名证书。CI 在上传正式包前用 `apksigner` 检查证书的 SHA-256 指纹，后续使用同一签名的公开版可直接覆盖升级。Pull Request 构建会跳过正式签名，仅上传调试包。
+
+公开版证书 SHA-256 指纹为 `07d8b3caab10f16b75bd3cb41de740eb7a8aaa7926ebb27bf585d0e826081901`。
 
 ### 为什么不把 JWT 加密存储
 
