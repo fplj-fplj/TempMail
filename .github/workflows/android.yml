@@ -107,7 +107,12 @@ jobs:
             apk=app/build/outputs/apk/release/app-release.apk
             apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
             "$apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signature.txt"
-            grep -Fx "Signer #1 certificate SHA-256 digest: $RELEASE_CERT_SHA256" "$RUNNER_TEMP/signature.txt"
+            # Different build-tools versions label the signer by number or by scheme.
+            fingerprints=$(sed -n 's/^.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signature.txt" | sort -u)
+            if [[ "$fingerprints" != "$RELEASE_CERT_SHA256" ]]; then
+              echo "::error::Unexpected release signing certificate"
+              exit 1
+            fi
             cp "$apk" "dist/$name-release.apk"
           fi
 
