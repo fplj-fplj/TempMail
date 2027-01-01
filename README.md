@@ -15,12 +15,11 @@ API 地址在应用内填写，**不写死任何服务器**。
 | 项 | 状态 |
 |---|---|
 | CI 编译（`assembleRelease` / `assembleDebug`） | **通过** |
-| 单元测试（109 个，纯 JVM） | **通过** |
+| 单元测试（纯 JVM） | 见 [最新构建](https://github.com/fplj-fplj/TempMail/actions/workflows/android.yml) |
 | Release APK 签名 | 使用 GitHub Actions Secrets 中的签名密钥 |
 | 真机连通性 / 实际收发 | **未验证** —— 见下方「已知限制」 |
 
-仓库：<https://github.com/fplj-fplj/TempMail>。
-在 **Actions → Build APK** 的最近一次成功运行里下载 `TempMail-release-apk` 即可安装。
+[下载最新版 APK](https://github.com/fplj-fplj/TempMail/releases/latest/download/TempMail-release.apk) · [查看所有版本](https://github.com/fplj-fplj/TempMail/releases)
 
 首次使用时在「设置」中填写自己的 Worker 地址，点击「保存并测试连接」，再到「邮箱」创建或导入邮箱。
 
@@ -75,13 +74,10 @@ API 地址在应用内填写，**不写死任何服务器**。
 
 ## 获取 APK
 
-仓库已经建好并推送完毕，日常只需从 CI 取产物。
-
 ### 下载已构建的 APK
 
-1. 打开 <https://github.com/fplj-fplj/TempMail/actions>
-2. 进入最近一次成功的 **Build APK** 运行
-3. 在页面底部 **Artifacts** 下载 `TempMail-release-apk`（签名版，推荐）
+从 [GitHub Releases](https://github.com/fplj-fplj/TempMail/releases/latest) 下载 `TempMail-release.apk`，支持 Android 8.0 及以上版本。
+如需调试包或尚未发布的构建，可在 [Actions](https://github.com/fplj-fplj/TempMail/actions) 对应运行的 **Artifacts** 中下载，保留期为 7 天。
 
 ### 重新触发构建
 
@@ -103,17 +99,17 @@ git tag v1.0.0 && git push origin v1.0.0
 `.github/workflows/android.yml` 按顺序执行，任一步失败即停止：
 
 1. `node .tools/check-structure.js` —— 结构自检（**不阻塞构建**，`continue-on-error`）
-2. `./gradlew test` —— 109 个纯 JVM 单测
+2. `./gradlew test` —— 运行 Debug 和 Release 两种构建的 JVM 单测
 3. 从 GitHub Actions Secrets 解码签名密钥库并校验别名和口令
 4. `./gradlew assembleRelease assembleDebug`
 5. `apksigner verify --print-certs` —— 确认有签名密钥时 release APK 已签名
-6. 上传两个 APK 产物；若是 tag 则创建 Release
+6. 上传 APK 构建产物，推送 `v*` 标签时将签名正式包发布到 GitHub Releases
 
 ### 安装
 
 把 APK 传到手机安装即可。首次安装需在系统设置里允许「安装未知来源应用」。
 
-- `TempMail-*-release.apk` —— 正式版，包名 `com.tempmail.app`。首次从私有版切换到公开版时，请先备份邮箱凭证，再卸载旧版并安装新版。
+- `TempMail-release.apk` —— 正式版，包名 `com.tempmail.app`。首次从私有版切换到公开版时，请先备份邮箱凭证，再卸载旧版并安装新版。
 - `TempMail-*-debug.apk` —— 调试版，包名 `com.tempmail.app.debug`，可与正式版共存。
 
 ### 关于从零重建仓库
@@ -210,10 +206,10 @@ node .tools/check-structure.js
 
 ## 验收清单
 
-已被 CI 证明的部分：**编译通过、109 个单测通过、release APK 已签名并通过 `apksigner` 校验**。
+CI 会运行单元测试、编译 APK，并通过 `apksigner` 校验正式包的签名和证书指纹。
 下面这些**都还没有人跑过** —— 需要你在真机上逐条验证：
 
-- [ ] 从 Actions 下载 `TempMail-release-apk`，能正常安装到手机
+- [ ] 从 Releases 下载 `TempMail-release.apk`，能正常安装到手机
 - [ ] 设置页填 API 地址后「测试连接」成功，显示域名列表与服务端 `version`
 - [ ] 收件箱点「生成随机邮箱」，数秒内出现形如 `xxxxxxxxxx@你的域名` 的地址
 - [ ] 点击地址可复制，剪贴板内容正确

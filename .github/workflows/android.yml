@@ -33,17 +33,17 @@ jobs:
     env:
       SIGN_RELEASE: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
       VERSION_CODE: ${{ github.run_number }}
-      VERSION_NAME: ${{ github.ref_type == 'tag' && github.ref_name || format('1.0.{0}', github.run_number) }}
+      VERSION_NAME: ${{ format('1.0.{0}', github.run_number) }}
       DEFAULT_API_BASE_URL: ${{ vars.DEFAULT_API_BASE_URL }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -56,7 +56,7 @@ jobs:
       # not on Gradle's published list, and the whole job failed here before
       # building anything.
       - name: Set up Gradle (with dependency cache)
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Cheap sanity pass: unbalanced delimiters or a broken string literal are
       # the most likely mistakes in a hand-maintained Compose codebase, and this
@@ -93,6 +93,9 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
           unset KEYSTORE_BASE64
           keytool -list -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            export VERSION_NAME="${GITHUB_REF_NAME#v}"
+          fi
           ./gradlew assembleRelease assembleDebug --stacktrace --no-daemon
 
       - name: Collect APKs and verify release signature
@@ -113,12 +116,12 @@ jobs:
               echo "::error::Unexpected release signing certificate"
               exit 1
             fi
-            cp "$apk" "dist/$name-release.apk"
+            cp "$apk" dist/TempMail-release.apk
           fi
 
       - name: Upload release APK
         if: env.SIGN_RELEASE == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TempMail-release-apk
           path: dist/*-release.apk
@@ -126,7 +129,7 @@ jobs:
           retention-days: 7
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TempMail-debug-apk
           path: dist/*-debug.apk
@@ -143,26 +146,19 @@ jobs:
 
     steps:
       - name: Download release APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: TempMail-release-apk
           path: dist
 
-      - name: Download debug APK
-        uses: actions/download-artifact@v4
-        with:
-          name: TempMail-debug-apk
-          path: dist
-
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
-          files: dist/*.apk
+          files: dist/TempMail-release.apk
+          fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
-            由 GitHub Actions 自动构建。
+            下载 **TempMail-release.apk** 安装，支持 Android 8.0 及以上版本。
+            首次使用时，在「设置」填写自己的 cloudflare_temp_email Worker 地址和站点密码，点击「保存并测试连接」，再到「邮箱」创建或导入邮箱。
 
-            - `TempMail-*-release.apk` — 已签名，推荐安装
-            - `TempMail-*-debug.apk` — 调试版，包名带 `.debug` 后缀，可与正式版共存
-
-            安装前请确认包名与既有版本一致，否则需要先卸载（签名相同才能覆盖升级）。
+            公开版可覆盖升级。使用旧签名私有版的用户，请先备份邮箱凭证，再卸载旧版并安装公开版。
