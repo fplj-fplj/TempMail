@@ -1,5 +1,6 @@
 package com.tempmail.app.ui.settings
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tempmail.app.TempMailApp
 import com.tempmail.app.data.model.PollInterval
+import com.tempmail.app.data.remote.ApiClient
 import com.tempmail.app.ui.AppViewModel
 import com.tempmail.app.ui.components.ConfirmDialog
 import com.tempmail.app.ui.components.CopyRow
@@ -58,15 +60,16 @@ fun SettingsScreen(
     val capabilities by viewModel.capabilities.collectAsState()
     val error by viewModel.mailboxError.collectAsState()
     val notice by viewModel.mailboxNotice.collectAsState()
-    val syncing by viewModel.syncing.collectAsState()
+    val probing by viewModel.probing.collectAsState()
 
-    val savedBaseUrl = remember { app.mailboxRepository.baseUrl }
-    var baseUrlInput by remember { mutableStateOf(savedBaseUrl) }
+    var baseUrlInput by remember { mutableStateOf(app.mailboxRepository.baseUrl) }
     var sitePasswordInput by remember { mutableStateOf(app.mailboxRepository.sitePassword) }
     var adminPasswordInput by remember { mutableStateOf(app.credentials.adminPassword) }
     var language by remember { mutableStateOf(app.mailboxRepository.language) }
     var pollSeconds by remember { mutableStateOf(app.prefs.pollIntervalSeconds) }
     var confirmWipe by remember { mutableStateOf(false) }
+    val matchesSavedConfig = ApiClient.normalizeBaseUrl(baseUrlInput) == app.mailboxRepository.baseUrl &&
+        sitePasswordInput.trim() == app.mailboxRepository.sitePassword
 
     Column(
         modifier = Modifier
@@ -97,7 +100,14 @@ fun SettingsScreen(
 
                 OutlinedTextField(
                     value = baseUrlInput,
-                    onValueChange = { baseUrlInput = it },
+                    onValueChange = { updated ->
+                        val previous = ApiClient.normalizeBaseUrl(baseUrlInput)
+                        if (previous.isNotEmpty() && previous != ApiClient.normalizeBaseUrl(updated)) {
+                            sitePasswordInput = ""
+                            adminPasswordInput = ""
+                        }
+                        baseUrlInput = updated
+                    },
                     label = { Text("API 地址") },
                     singleLine = true,
                     placeholder = { Text("https://mail.example.com") },
@@ -135,9 +145,9 @@ fun SettingsScreen(
                                 viewModel.probeServer()
                             }
                         },
-                        enabled = !syncing && baseUrlInput.isNotBlank(),
+                        enabled = !probing && baseUrlInput.isNotBlank(),
                     ) {
-                        Text(if (syncing) "检查中…" else "保存并测试连接")
+                        Text(if (probing) "检查中…" else "保存并测试连接")
                     }
                     OutlinedButton(
                         onClick = {
@@ -152,7 +162,7 @@ fun SettingsScreen(
             }
         }
 
-        if (capabilities != null) {
+        if (capabilities != null && matchesSavedConfig && !probing) {
             val caps = capabilities!!
             Card {
                 Column(
@@ -209,7 +219,7 @@ fun SettingsScreen(
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 ) {
                     enumValues<PollInterval>().forEach { interval ->
                         FilterChip(

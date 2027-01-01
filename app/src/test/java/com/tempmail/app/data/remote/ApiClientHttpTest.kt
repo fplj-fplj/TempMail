@@ -174,6 +174,50 @@ class ApiClientHttpTest {
     private fun account() = Account("test@example.com", "test-token", baseUrl = baseUrl())
 
     @Test
+    fun rejectedSitePasswordFailsEvenWhenSettingsReturnHttp200() = runBlocking {
+        routes["/open_api/settings"] = StubResponse(200, """{"needAuth":true,"domains":["example.com"]}""")
+        for (password in listOf("", "incorrect")) {
+            try {
+                TempMailApi(client()).fetchOpenSettings(baseUrl(), password)
+                fail("a protected site must not be reported as connected")
+            } catch (e: ApiException) {
+                assertTrue(e.isAuthFailure)
+                assertEquals(ApiStage.SETTINGS, e.stage)
+            }
+        }
+    }
+
+    @Test
+    fun settingsAcceptValidPasswordAndOlderWorkersWithoutAuthFlag() = runBlocking {
+        val api = TempMailApi(client())
+        routes["/open_api/settings"] = StubResponse(200, """{"needAuth":false,"domains":["example.com"]}""")
+        assertEquals("example.com", api.fetchOpenSettings(baseUrl(), "test").usableDomains.single())
+        assertEquals("test", lastRequestHeaders["x-custom-auth"])
+        routes["/open_api/settings"] = StubResponse(200, """{"domains":["example.com"]}""")
+        assertEquals("example.com", api.fetchOpenSettings(baseUrl(), "").usableDomains.single())
+    }
+
+    @Test
+    fun languageChangesApplyToTheNextRequest() = runBlocking {
+        var selected = "zh"
+        val api = TempMailApi(ApiClient(language = { selected }))
+        routes["/open_api/settings"] = StubResponse(200, """{"domains":["example.com"]}""")
+        for (language in listOf("zh", "en", "zh")) {
+            selected = language
+            api.fetchOpenSettings(baseUrl(), "")
+            assertEquals(language, lastRequestHeaders["x-lang"])
+        }
+    }
+
+    @Test
+    fun pollingReconcilesAnExplicitlyClearedInbox() = runBlocking {
+        routes["/api/parsed_mails"] = StubResponse(200, """{"results":[],"count":0}""")
+        val result = syncEngine().fetchNewMessages(account(), "", 101L)
+        assertTrue(result.merge(listOf(Message(101))).isEmpty())
+        assertEquals(0L, result.maxId)
+    }
+
+    @Test
     fun fullSyncDropsDeletedMailAndRetainsReadFlags() = runBlocking {
         routes["/api/parsed_mails"] = StubResponse(200, """{"results":[{"id":2,"subject":"updated"}],"count":1}""")
         val result = syncEngine().fetchAll(account(), "")

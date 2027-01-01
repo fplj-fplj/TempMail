@@ -53,11 +53,14 @@ class AppViewModel(
     private fun cancelRequests() {
         mailboxScope.coroutineContext.cancelChildren()
         adminScope.coroutineContext.cancelChildren()
+        _probing.value = false
     }
 
     // ---- mailbox state (proxied from the repository) ----------------------
 
     val capabilities = mailbox.capabilities
+    private val _probing = MutableStateFlow(false)
+    val probing = _probing.asStateFlow()
     val accounts = mailbox.accounts
     val activeAccount = mailbox.activeAccount
     val messages = mailbox.messages
@@ -190,11 +193,15 @@ class AppViewModel(
     }
 
     fun probeServer() {
+        if (_probing.value) return
         mailboxScope.launch {
-            val caps = mailbox.probeCapabilities()
-            if (caps != null) {
+            _probing.value = true
+            try {
+                val caps = mailbox.probeCapabilities() ?: return@launch
                 admin.rememberAdminCheckDisabled(caps.adminPasswordCheckDisabled)
                 prefs.setupComplete = true
+            } finally {
+                if (isActive) _probing.value = false
             }
         }
     }

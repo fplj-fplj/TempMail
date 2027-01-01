@@ -37,6 +37,7 @@ import javax.net.ssl.SSLException
 class ApiClient(
     private val gson: Gson = Gson(),
     timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS,
+    private val language: () -> String = { "zh" },
 ) {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -191,7 +192,7 @@ class ApiClient(
         val builder = Request.Builder().url(url)
 
         // x-lang selects the language of the backend's plain-text errors.
-        builder.header("x-lang", LANGUAGE)
+        builder.header("x-lang", if (language() == "en") "en" else "zh")
         builder.header("Accept", "application/json, text/plain, */*")
 
         if (auth.sitePassword.isNotBlank()) {
@@ -249,7 +250,6 @@ class ApiClient(
 
     companion object {
         const val DEFAULT_TIMEOUT_SECONDS = 20L
-        const val LANGUAGE = "zh"
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

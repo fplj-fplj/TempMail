@@ -28,18 +28,21 @@ class TempMailApi(private val client: ApiClient) {
 
     // ---- public settings --------------------------------------------------
 
-    /**
-     * Probes a deployment. This is the only endpoint that works before the user
-     * has any mailbox, so it doubles as the "test connection" check.
-     */
-    suspend fun fetchOpenSettings(baseUrl: String, sitePassword: String): OpenSettings? =
-        client.get(
+    /** The Worker can reject x-custom-auth with HTTP 200 and needAuth=true. */
+    suspend fun fetchOpenSettings(baseUrl: String, sitePassword: String): OpenSettings {
+        val path = "/open_api/settings"
+        val settings = client.get(
             baseUrl = baseUrl,
-            path = "/open_api/settings",
+            path = path,
             type = OpenSettings::class.java,
             stage = ApiStage.SETTINGS,
             auth = ApiClient.Auth(sitePassword = sitePassword),
-        )
+        ) ?: throw ApiException(ApiException.STATUS_BAD_SHAPE, "", ApiStage.SETTINGS, path)
+        if (settings.needAuth == true) {
+            throw ApiException(401, "", ApiStage.SETTINGS, path)
+        }
+        return settings
+    }
 
     /**
      * Verifies the site password using the dedicated endpoint, which is a

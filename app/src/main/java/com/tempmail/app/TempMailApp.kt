@@ -46,7 +46,7 @@ class TempMailApp : Application() {
         credentials = CredentialStore(this)
         mailCache = MailCacheStore(this)
 
-        apiClient = ApiClient()
+        apiClient = ApiClient(language = { prefs.language })
         tempMailApi = TempMailApi(apiClient)
         adminApi = AdminApi(apiClient)
 

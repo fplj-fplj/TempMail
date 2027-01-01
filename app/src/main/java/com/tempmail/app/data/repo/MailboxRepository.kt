@@ -12,7 +12,6 @@ import com.tempmail.app.data.model.OpenSettings
 import com.tempmail.app.data.model.SiteCapabilities
 import com.tempmail.app.data.remote.ApiClient
 import com.tempmail.app.data.remote.ApiException
-import com.tempmail.app.data.remote.ApiStage
 import com.tempmail.app.data.remote.TempMailApi
 import com.tempmail.app.mail.MailSyncEngine
 import com.google.gson.Gson
@@ -84,6 +83,10 @@ class MailboxRepository(
     var sitePassword: String
         get() = credentials.sitePassword
         set(value) {
+            if (credentials.sitePassword != value.trim()) {
+                _capabilities.value = null
+                prefs.setupComplete = false
+            }
             credentials.sitePassword = value.trim()
         }
 
@@ -146,16 +149,10 @@ class MailboxRepository(
 
     // ---- capability probing ----------------------------------------------
 
-    /**
-     * Probes the deployment with `GET /open_api/settings`, which is the only
-     * endpoint usable before any mailbox exists.
-     *
-     * A blank site password is tried first; if the server answers 401 and the
-     * user has a site password stored, that is reported as "site password
-     * needed" rather than a generic failure, because the same 401 means
-     * "wrong admin password" on `/admin/\*`.
-     */
+    /** Only publish capabilities after authentication and domain checks succeed. */
     suspend fun probeCapabilities(): SiteCapabilities? {
+        _capabilities.value = null
+        prefs.setupComplete = false
         val url = prefs.baseUrl
         if (url.isBlank()) {
             _error.value = "请先填写 API 地址"
@@ -170,20 +167,14 @@ class MailboxRepository(
         }
         return try {
             val settings = api.fetchOpenSettings(url, credentials.sitePassword)
-                ?: throw ApiException(
-                    status = 502,
-                    rawBody = "empty settings response",
-                    stage = ApiStage.SETTINGS,
-                    path = "/open_api/settings",
-                )
             val capabilities = toCapabilities(url, settings)
-            _capabilities.value = capabilities
-            prefs.cachedDomainsJson = gson.toJson(settings)
-            prefs.cachedVersion = capabilities.version.orEmpty()
             if (!capabilities.hasDomains) {
                 _error.value = "服务器未返回任何可用域名，请检查 Worker 的 DOMAINS 配置"
                 return null
             }
+            _capabilities.value = capabilities
+            prefs.cachedDomainsJson = gson.toJson(settings)
+            prefs.cachedVersion = capabilities.version.orEmpty()
             _error.value = null
             capabilities
         } catch (e: ApiException) {

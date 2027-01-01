@@ -88,6 +88,10 @@ class MailSyncEngine(private val api: TempMailApi) {
             if (pageIndex == 0) totalCount = page.totalCount
 
             if (page.isEmpty) {
+                // A server-side inbox clear invalidates the old cursor, even on a poll.
+                if (pageIndex == 0 && totalCount == 0) {
+                    return SyncResult(emptyList(), 0L, 0, usedRawFallback, completeSnapshot = true)
+                }
                 reachedEnd = true
                 break
             }
